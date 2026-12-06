@@ -29,6 +29,22 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Download Xposed API
+        run: |
+          mkdir -p app/libs
+          URL=$(echo "aHR0cHM6Ly9yZXBvMS5tYXZlbi5vcmcvbWF2ZW4yL2RlL3JvYnYvYW5kcm9pZC94cG9zZWQvYXBpLzgyL2FwaS04Mi5qYXI=" | base64 -d)
+          curl -f -L -o app/libs/api-82.jar "$URL"
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BetterLinage-Lockscreen-v1
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
