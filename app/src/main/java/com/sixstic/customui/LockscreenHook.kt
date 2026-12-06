@@ -277,23 +277,25 @@ v.visibility = View.VISIBLE
 v.alpha = 1f
 }
 }
-private fun resolveLiveClockColor(ctx: Context, rawColor: Int): Int {
-val r = Color.red(rawColor)
-val g = Color.green(rawColor)
-val b = Color.blue(rawColor)
-if (kotlin.math.abs(r - g) < 6 && kotlin.math.abs(g - b) < 6 && r < 230) {
-if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-try {
-return ctx.getColor(android.R.color.system_accent1_100)
-} catch (_: Throwable) {
-}
-val ta = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.colorPrimary))
-val accent = ta.getColor(0, Color.WHITE)
-ta.recycle()
-return accent
-}
-return Color.argb(255, r, g, b)
-}
+    private fun resolveLiveClockColor(ctx: Context, rawColor: Int): Int {
+        val r = Color.red(rawColor)
+        val g = Color.green(rawColor)
+        val b = Color.blue(rawColor)
+        if (kotlin.math.abs(r - g) < 6 && kotlin.math.abs(g - b) < 6 && r < 230) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    return ctx.getColor(android.R.color.system_accent1_100)
+                } catch (_: Throwable) {
+                }
+            }
+            val ta = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.colorPrimary))
+            val accent = ta.getColor(0, Color.WHITE)
+            ta.recycle()
+            return accent
+        }
+        return Color.argb(255, r, g, b)
+    }
+
     private fun collectVisibleTextViews(v: View?, out: MutableList<TextView>) {
         if (v == null || v.visibility != View.VISIBLE || v.alpha <= 0.05f) return
         if (v is TextView) {
@@ -306,3 +308,4 @@ return Color.argb(255, r, g, b)
             }
         }
     }
+}
