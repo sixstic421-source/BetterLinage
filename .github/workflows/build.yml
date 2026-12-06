@@ -32,8 +32,9 @@ jobs:
       - name: Download Xposed API
         run: |
           mkdir -p app/libs
-          URL=$(echo "aHR0cHM6Ly9yZXBvMS5tYXZlbi5vcmcvbWF2ZW4yL2RlL3JvYnYvYW5kcm9pZC94cG9zZWQvYXBpLzgyL2FwaS04Mi5qYXI=" | base64 -d)
+          URL=$(echo "aHR0cHM6Ly9naXRodWIuY29tL3Jvdm84OS9YcG9zZWRCcmlkZ2UvcmVsZWFzZXMvZG93bmxvYWQvYXBpLTgyL2FwaS04Mi5qYXI=" | base64 -d)
           curl -f -L -o app/libs/api-82.jar "$URL"
+
 
       - name: Build Debug APK
         run: gradle assembleDebug
