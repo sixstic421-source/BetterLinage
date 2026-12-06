@@ -13,28 +13,113 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Generate AndroidManifest.xml
-        run: |
-          mkdir -p app/src/main
-          echo "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPG1hbmlmZXN0IHhtbG5zOmFuZHJvaWQ9Imh0dHA6Ly9zY2hlbWFzLmFuZHJvaWQuY29tL2Fway9yZXMvYW5kcm9pZCI+CgogICAgPGFwcGxpY2F0aW9uCiAgICAgICAgYW5kcm9pZDphbGxvd0JhY2t1cD0idHJ1ZSIKICAgICAgICBhbmRyb2lkOmxhYmVsPSJCZXR0ZXJMaW5hZ2UiCiAgICAgICAgYW5kcm9pZDpzdXBwb3J0c1J0bD0idHJ1ZSIKICAgICAgICBhbmRyb2lkOnRoZW1lPSJAYW5kcm9pZDpzdHlsZS9UaGVtZS5NYXRlcmlhbC5Ob0FjdGlvbkJhciI+CgogICAgICAgIDxtZXRhLWRhdGEKICAgICAgICAgICAgYW5kcm9pZDpuYW1lPSJ4cG9zZWRtb2R1bGUiCiAgICAgICAgICAgIGFuZHJvaWQ6dmFsdWU9InRydWUiIC8+CiAgICAgICAgPG1ldGEtZGF0YQogICAgICAgICAgICBhbmRyb2lkOm5hbWU9Inhwb3NlZGRlc2NyaXB0aW9uIgogICAgICAgICAgICBhbmRyb2lkOnZhbHVlPSJMaW5lYWdlT1MgQ3VzdG9tIE1vZHVsZSIgLz4KICAgICAgICA8bWV0YS1kYXRhCiAgICAgICAgICAgIGFuZHJvaWQ6bmFtZT0ieHBvc2VkbWludmVyc2lvbiIKICAgICAgICAgICAgYW5kcm9pZDp2YWx1ZT0iOTMiIC8+CiAgICAgICAgPG1ldGEtZGF0YQogICAgICAgICAgICBhbmRyb2lkOm5hbWU9Inhwb3NlZHNoYXJlZHByZWZzIgogICAgICAgICAgICBhbmRyb2lkOnZhbHVlPSJ0cnVlIiAvPgoKICAgICAgICA8YWN0aXZpdHkKICAgICAgICAgICAgYW5kcm9pZDpuYW1lPSIuTWFpbkFjdGl2aXR5IgogICAgICAgICAgICBhbmRyb2lkOmV4cG9ydGVkPSJ0cnVlIj4KICAgICAgICAgICAgPGludGVudC1maWx0ZXI+CiAgICAgICAgICAgICAgICA8YWN0aW9uIGFuZHJvaWQ6bmFtZT0iYW5kcm9pZC5pbnRlbnQuYWN0aW9uLk1BSU4iIC8+CiAgICAgICAgICAgICAgICA8Y2F0ZWdvcnkgYW5kcm9pZDpuYW1lPSJhbmRyb2lkLmludGVudC5jYXRlZ29yeS5MQVVOQ0hFUiIgLz4KICAgICAgICAgICAgPC9pbnRlbnQtZmlsdGVyPgogICAgICAgIDwvYWN0aXZpdHk+CgogICAgPC9hcHBsaWNhdGlvbj4KPC9tYW5pZmVzdD4K" | base64 -d > app/src/main/AndroidManifest.xml
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Generate Configs and Xposed Stubs
+        run: |
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/assets
+          mkdir -p app/libs/de/robv/android/xposed/callbacks
+
+          echo "com.sixstic.customui.LockscreenHook" > app/src/main/assets/xposed_init
+
+          cat << 'EOF' > app/src/main/res/values/arrays.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string-array name="xposed_scope">
+                  <item>com.android.systemui</item>
+              </string-array>
+          </resources>
+          EOF
+
+          echo "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPG1hbmlmZXN0IHhtbG5zOmFuZHJvaWQ9Imh0dHA6Ly9zY2hlbWFzLmFuZHJvaWQuY29tL2Fway9yZXMvYW5kcm9pZCI+CiAgICA8YXBwbGljYXRpb24KICAgICAgICBhbmRyb2lkOmFsbG93QmFja3VwPSJ0cnVlIgogICAgICAgIGFuZHJvaWQ6bGFiZWw9IkJldHRlckxpbmFnZSIKICAgICAgICBhbmRyb2lkOnN1cHBvcnRzUnRsPSJ0cnVlIgogICAgICAgIGFuZHJvaWQ6dGhlbWU9IkBhbmRyb2lkOnN0eWxlL1RoZW1lLk1hdGVyaWFsLk5vQWN0aW9uQmFyIj4KICAgICAgICA8bWV0YS1kYXRhIGFuZHJvaWQ6bmFtZT0ieHBvc2VkbW9kdWxlIiBhbmRyb2lkOnZhbHVlPSJ0cnVlIiAvPgogICAgICAgIDxtZXRhLWRhdGEgYW5kcm9pZDpuYW1lPSJ4cG9zZWRkZXNjcmlwdGlvbiIgYW5kcm9pZDp2YWx1ZT0iTW9kdWxhciBMaW5lYWdlT1MgQ3VzdG9taXphdGlvbiIgLz4KICAgICAgICA8bWV0YS1kYXRhIGFuZHJvaWQ6bmFtZT0ieHBvc2VkbWludmVyc2lvbiIgYW5kcm9pZDp2YWx1ZT0iOTMiIC8+CiAgICAgICAgPG1ldGEtZGF0YSBhbmRyb2lkOm5hbWU9Inhwb3NlZHNoYXJlZHByZWZzIiBhbmRyb2lkOnZhbHVlPSJ0cnVlIiAvPgogICAgICAgIDxtZXRhLWRhdGEgYW5kcm9pZDpuYW1lPSJ4cG9zZWRzY29wZSIgYW5kcm9pZDpyZXNvdXJjZT0iQGFycmF5L3hwb3NlZF9zY29wZSIgLz4KICAgICAgICA8YWN0aXZpdHkgYW5kcm9pZDpuYW1lPSIuTWFpbkFjdGl2aXR5IiBhbmRyb2lkOmV4cG9ydGVkPSJ0cnVlIj4KICAgICAgICAgICAgPGludGVudC1maWx0ZXI+CiAgICAgICAgICAgICAgICA8YWN0aW9uIGFuZHJvaWQ6bmFtZT0iYW5kcm9pZC5pbnRlbnQuYWN0aW9uLk1BSU4iIC8+CiAgICAgICAgICAgICAgICA8Y2F0ZWdvcnkgYW5kcm9pZDpuYW1lPSJhbmRyb2lkLmludGVudC5jYXRlZ29yeS5MQVVOQ0hFUiIgLz4KICAgICAgICAgICAgPC9pbnRlbnQtZmlsdGVyPgogICAgICAgIDwvYWN0aXZpdHk+CiAgICA8L2FwcGxpY2F0aW9uPgo8L21hbmlmZXN0Pgo=" | base64 -d > app/src/main/AndroidManifest.xml
+
+          cat << 'EOF' > app/libs/de/robv/android/xposed/IXposedHookLoadPackage.java
+          package de.robv.android.xposed;
+          import de.robv.android.xposed.callbacks.XC_LoadPackage;
+          public interface IXposedHookLoadPackage {
+              void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable;
+          }
+          EOF
+
+          cat << 'EOF' > app/libs/de/robv/android/xposed/XC_MethodHook.java
+          package de.robv.android.xposed;
+          import java.lang.reflect.Member;
+          public abstract class XC_MethodHook {
+              public static class MethodHookParam {
+                  public Member method;
+                  public Object thisObject;
+                  public Object[] args;
+                  private Object result;
+                  public Object getResult() { return result; }
+                  public void setResult(Object result) { this.result = result; }
+              }
+              protected void beforeHookedMethod(MethodHookParam param) throws Throwable {}
+              protected void afterHookedMethod(MethodHookParam param) throws Throwable {}
+          }
+          EOF
+
+          cat << 'EOF' > app/libs/de/robv/android/xposed/XposedBridge.java
+          package de.robv.android.xposed;
+          import java.util.Set;
+          public class XposedBridge {
+              public static void log(String text) {}
+              public static void log(Throwable t) {}
+              public static Set<Object> hookAllMethods(Class<?> hookClass, String methodName, XC_MethodHook callback) { return null; }
+              public static Set<Object> hookAllConstructors(Class<?> hookClass, XC_MethodHook callback) { return null; }
+          }
+          EOF
+
+          cat << 'EOF' > app/libs/de/robv/android/xposed/XposedHelpers.java
+          package de.robv.android.xposed;
+          public class XposedHelpers {
+              public static Class<?> findClass(String className, ClassLoader classLoader) { return null; }
+              public static Class<?> findClassIfExists(String className, ClassLoader classLoader) { return null; }
+              public static Object findAndHookMethod(Class<?> clazz, String methodName, Object... parameterTypesAndCallback) { return null; }
+              public static Object findAndHookMethod(String className, ClassLoader classLoader, String methodName, Object... parameterTypesAndCallback) { return null; }
+              public static Object getObjectField(Object obj, String fieldName) { return null; }
+              public static void setObjectField(Object obj, String fieldName, Object value) {}
+              public static int getIntField(Object obj, String fieldName) { return 0; }
+              public static boolean getBooleanField(Object obj, String fieldName) { return false; }
+              public static Object callMethod(Object obj, String methodName, Object... args) { return null; }
+          }
+          EOF
+
+          cat << 'EOF' > app/libs/de/robv/android/xposed/XSharedPreferences.java
+          package de.robv.android.xposed;
+          public class XSharedPreferences {
+              public XSharedPreferences(String packageName, String prefFileName) {}
+              public boolean makeWorldReadable() { return true; }
+              public void reload() {}
+              public boolean getBoolean(String key, boolean defValue) { return defValue; }
+              public int getInt(String key, int defValue) { return defValue; }
+              public float getFloat(String key, float defValue) { return defValue; }
+              public String getString(String key, String defValue) { return defValue; }
+          }
+          EOF
+
+          cat << 'EOF' > app/libs/de/robv/android/xposed/callbacks/XC_LoadPackage.java
+          package de.robv.android.xposed.callbacks;
+          public class XC_LoadPackage {
+              public static class LoadPackageParam {
+                  public String packageName;
+                  public ClassLoader classLoader;
+              }
+          }
+          EOF
+
+          javac -d app/libs $(find app/libs -name "*.java")
+          jar cf app/libs/xposed-api.jar -C app/libs de
+          rm -rf app/libs/de
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
-      - name: Download Xposed API
-        run: |
-          mkdir -p app/libs
-          URL=$(echo "aHR0cHM6Ly9naXRodWIuY29tL3Jvdm84OS9YcG9zZWRCcmlkZ2UvcmVsZWFzZXMvZG93bmxvYWQvYXBpLTgyL2FwaS04Mi5qYXI=" | base64 -d)
-          curl -f -L -o app/libs/api-82.jar "$URL"
-
 
       - name: Build Debug APK
         run: gradle assembleDebug
@@ -43,14 +128,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BetterLinage-Lockscreen-v1
-          path: app/build/outputs/apk/debug/app-debug.apk
-
-
-      - name: Build Debug APK
-        run: gradle assembleDebug
-
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: BetterLinage-UI-Preview
           path: app/build/outputs/apk/debug/app-debug.apk
