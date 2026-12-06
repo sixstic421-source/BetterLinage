@@ -10,7 +10,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("https://xposed.info") }
+        maven { url = uri("https://aliyun.com") }
     }
 }
 rootProject.name = "BetterLinage"
