@@ -19,6 +19,7 @@ import de.robv.android.xposed.XSharedPreferences
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
+import kotlin.math.abs
 
 class LockscreenHook : IXposedHookLoadPackage {
 
@@ -31,6 +32,9 @@ class LockscreenHook : IXposedHookLoadPackage {
         @Volatile private var clockAlign: Int = 0 // 0 = Left, 1 = Center, 2 = Right
         @Volatile private var offsetXdp: Float = 0f
         @Volatile private var offsetYdp: Float = 0f
+
+        @Volatile private var targetClockTx: Float = 0f
+        @Volatile private var targetClockTy: Float = 0f
 
         private var receiverRegistered = false
         private val attachedRoots = mutableListOf<ViewGroup>()
@@ -59,7 +63,26 @@ class LockscreenHook : IXposedHookLoadPackage {
 
         reloadPrefs()
 
-        // 1. Защита цвета и шрифта даты от перезаписи системой
+        // 1. Защита сдвига часов от системного сброса в 0
+        XposedBridge.hookAllMethods(View::class.java, "setTranslationX", object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                val v = param.thisObject as? View ?: return
+                if ("betterlineage_clock" == v.tag && param.args.isNotEmpty() && param.args[0] is Float) {
+                    param.args[0] = targetClockTx
+                }
+            }
+        })
+
+        XposedBridge.hookAllMethods(View::class.java, "setTranslationY", object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                val v = param.thisObject as? View ?: return
+                if ("betterlineage_clock" == v.tag && param.args.isNotEmpty() && param.args[0] is Float) {
+                    param.args[0] = targetClockTy
+                }
+            }
+        })
+
+        // 2. Защита цвета и шрифта даты от перезаписи системой
         XposedBridge.hookAllMethods(TextView::class.java, "setTextColor", object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val tv = param.thisObject as? TextView ?: return
@@ -82,7 +105,7 @@ class LockscreenHook : IXposedHookLoadPackage {
             }
         })
 
-        // 2. Защита скрытого замка от возврата в VISIBLE
+        // 3. Защита скрытого замка от возврата в VISIBLE
         XposedBridge.hookAllMethods(View::class.java, "setVisibility", object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val v = param.thisObject as? View ?: return
@@ -92,7 +115,7 @@ class LockscreenHook : IXposedHookLoadPackage {
             }
         })
 
-        // 3. Прямой перехват классов иконки замка
+        // 4. Прямой перехват классов иконки замка
         val iconClasses = arrayOf(
             "com.android.systemui.keyguard.ui.view.DeviceEntryIconView",
             "com.android.keyguard.LockIconView"
@@ -114,7 +137,7 @@ class LockscreenHook : IXposedHookLoadPackage {
             }
         }
 
-        // 4. Хук на корневые контейнеры экрана блокировки
+        // 5. Хук на корневые контейнеры экрана блокировки
         val rootClasses = arrayOf(
             "com.android.systemui.keyguard.ui.view.KeyguardRootView",
             "com.android.systemui.shade.NotificationShadeWindowView"
@@ -172,13 +195,13 @@ class LockscreenHook : IXposedHookLoadPackage {
             if (newLockId != 0) root.findViewById<View>(newLockId)?.let { handleLockIcon(it) }
             if (oldLockId != 0) root.findViewById<View>(oldLockId)?.let { handleLockIcon(it) }
 
-            // Б. Поиск часов и элементов даты
+            // Б. Поиск часов (только вне уведомлений)
             val screenWidth = metrics.widthPixels.toFloat()
             val screenHeight = metrics.heightPixels
             val bottomLimitPx = screenHeight * 0.85f
 
             val visibleTexts = ArrayList<TextView>()
-            collectVisibleTextViews(root, visibleTexts)
+            collectKeyguardTextViews(root, visibleTexts)
 
             var clockTv: TextView? = null
             var maxTextSize = 0f
@@ -195,33 +218,42 @@ class LockscreenHook : IXposedHookLoadPackage {
             val offsetXpx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, offsetXdp, metrics)
             val offsetYpx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, offsetYdp, metrics)
 
-            // В. Позиционирование и сдвиг часов
-            applyPositionAndOffset(clockTv, clockAlign, offsetXpx, offsetYpx, screenWidth, sidePaddingPx)
-
-            // Г. Синхронизация и позиционирование даты
-            val paintColor = clockTv.paint?.color ?: clockTv.currentTextColor
-            val liveColor = resolveLiveClockColor(clockTv.context, paintColor)
-            val liveFont = clockTv.typeface
-
-            currentClockColor = liveColor
-            if (liveFont != null) currentClockFont = liveFont
-
-            for (tv in visibleTexts) {
-                if (tv == clockTv || tv.textSize >= largeThresholdPx) continue
-
-                val loc = IntArray(2)
-                tv.getLocationOnScreen(loc)
-                // Вычисляем исходный Y без учёта нашего сдвига
-                val baseTopY = loc[1] - tv.translationY
-
-                if (baseTopY > statusBarLimitPx && baseTopY < bottomLimitPx) {
-                    // Двигаем дату синхронно с часами
-                    applyPositionAndOffset(tv, clockAlign, offsetXpx, offsetYpx, screenWidth, sidePaddingPx)
-
-                    if (syncDateEnabled) {
-                        if ("ios8_synced_date" != tv.tag) tv.tag = "ios8_synced_date"
-                        if (tv.currentTextColor != liveColor) tv.setTextColor(liveColor)
-                        if (tv.paint != null && tv.paint.color != liveColor) tv.paint.color = liveColor
+            // В. Позиционирование и сдвиг часов (с расчётом реальной ширины текста)
+            if ("betterlineage_clock" != clockTv.tag) {
+                clockTv.tag = "betterlineage_clock"
+            }
+            val clockShift = calculateShiftX(clockTv, clockAlign, offsetXpx, screenWidth, sidePaddingPx)
+            targetClockTx = clockShift
+targetClockTy = offsetYpx
+if (abs(clockTv.translationX - targetClockTx) > 0.5f) {
+clockTv.translationX = targetClockTx
+}
+if (abs(clockTv.translationY - targetClockTy) > 0.5f) {
+clockTv.translationY = targetClockTy
+}
+// Г. Синхронизация и позиционирование ТОЛЬКО даты/погоды (не уведомлений!)
+val paintColor = clockTv.paint?.color ?: clockTv.currentTextColor
+val liveColor = resolveLiveClockColor(clockTv.context, paintColor)
+val liveFont = clockTv.typeface
+currentClockColor = liveColor
+if (liveFont != null) currentClockFont = liveFont
+for (tv in visibleTexts) {
+if (tv == clockTv || tv.textSize >= largeThresholdPx) continue
+val loc = IntArray(2)
+tv.getLocationOnScreen(loc)
+val baseTopY = loc[1] - tv.translationY
+if (baseTopY > statusBarLimitPx && baseTopY < bottomLimitPx) {
+val dateShift = calculateShiftX(tv, clockAlign, offsetXpx, screenWidth, sidePaddingPx)
+if (abs(tv.translationX - dateShift) > 0.5f) {
+tv.translationX = dateShift
+}
+if (abs(tv.translationY - offsetYpx) > 0.5f) {
+tv.translationY = offsetYpx
+}
+if (syncDateEnabled) {
+if ("ios8_synced_date" != tv.tag) tv.tag = "ios8_synced_date"
+if (tv.currentTextColor != liveColor) tv.setTextColor(liveColor)
+if (tv.paint != null && tv.paint.color != liveColor) tv.paint.color = liveColor
 if (liveFont != null && tv.typeface != liveFont) tv.typeface = liveFont
 tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
 if (tv.alpha in 0.21f..0.94f) tv.alpha = 1.0f
@@ -231,40 +263,41 @@ if (tv.alpha in 0.21f..0.94f) tv.alpha = 1.0f
 true
 })
 }
-private fun applyPositionAndOffset(
+private fun calculateShiftX(
 tv: TextView,
 align: Int,
 userOffsetX: Float,
-userOffsetY: Float,
 screenWidth: Float,
 sidePadding: Float
-) {
+): Float {
 val loc = IntArray(2)
 tv.getLocationOnScreen(loc)
-// Находим базовую координату X элемента без нашего translationX
 val baseLeft = loc[0] - tv.translationX
-val width = tv.width.toFloat()
+// Измеряем реальную визуальную ширину текста (на случай если View растянута на весь экран)
+val textStr = tv.text?.toString() ?: ""
+val lines = textStr.split("\n")
+var measuredTextWidth = 0f
+for (line in lines) {
+val w = tv.paint?.measureText(line) ?: 0f
+if (w > measuredTextWidth) measuredTextWidth = w
+}
+val effectiveWidth = if (measuredTextWidth > 0f && measuredTextWidth < tv.width) {
+measuredTextWidth
+} else {
+tv.width.toFloat()
+}
 val alignShiftX = when (align) {
 1 -> { // По центру экрана
-tv.gravity = Gravity.CENTER_HORIZONTAL or (tv.gravity and Gravity.VERTICAL_GRAVITY_MASK)
-((screenWidth - width) / 2f) - baseLeft
+((screenWidth - effectiveWidth) / 2f) - baseLeft
 }
 2 -> { // По правому краю
-tv.gravity = Gravity.END or (tv.gravity and Gravity.VERTICAL_GRAVITY_MASK)
-(screenWidth - sidePadding - width) - baseLeft
+(screenWidth - sidePadding - effectiveWidth) - baseLeft
 }
 else -> { // По левому краю (0)
-tv.gravity = Gravity.START or (tv.gravity and Gravity.VERTICAL_GRAVITY_MASK)
 0f
 }
 }
-val targetX = alignShiftX + userOffsetX
-if (kotlin.math.abs(tv.translationX - targetX) > 0.5f) {
-tv.translationX = targetX
-}
-if (kotlin.math.abs(tv.translationY - userOffsetY) > 0.5f) {
-tv.translationY = userOffsetY
-}
+return alignShiftX + userOffsetX
 }
 private fun handleLockIcon(v: View) {
 if (hideLockEnabled) {
@@ -277,35 +310,48 @@ v.visibility = View.VISIBLE
 v.alpha = 1f
 }
 }
-    private fun resolveLiveClockColor(ctx: Context, rawColor: Int): Int {
-        val r = Color.red(rawColor)
-        val g = Color.green(rawColor)
-        val b = Color.blue(rawColor)
-        if (kotlin.math.abs(r - g) < 6 && kotlin.math.abs(g - b) < 6 && r < 230) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                try {
-                    return ctx.getColor(android.R.color.system_accent1_100)
-                } catch (_: Throwable) {
-                }
-            }
-            val ta = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.colorPrimary))
-            val accent = ta.getColor(0, Color.WHITE)
-            ta.recycle()
-            return accent
-        }
-        return Color.argb(255, r, g, b)
-    }
-
-    private fun collectVisibleTextViews(v: View?, out: MutableList<TextView>) {
-        if (v == null || v.visibility != View.VISIBLE || v.alpha <= 0.05f) return
-        if (v is TextView) {
-            if (!v.text.isNullOrBlank() && v.width > 0) {
-                out.add(v)
-            }
-        } else if (v is ViewGroup) {
-            for (i in 0 until v.childCount) {
-                collectVisibleTextViews(v.getChildAt(i), out)
-            }
-        }
-    }
+private fun resolveLiveClockColor(ctx: Context, rawColor: Int): Int {
+val r = Color.red(rawColor)
+val g = Color.green(rawColor)
+val b = Color.blue(rawColor)
+if (abs(r - g) < 6 && abs(g - b) < 6 && r < 230) {
+if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+try {
+return ctx.getColor(android.R.color.system_accent1_100)
+} catch (_: Throwable) {
+}
+}
+val ta = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.colorPrimary))
+val accent = ta.getColor(0, Color.WHITE)
+ta.recycle()
+return accent
+}
+return Color.argb(255, r, g, b)
+}
+private fun isNotificationView(v: View): Boolean {
+var curr: View? = v
+while (curr != null) {
+val clsName = curr.javaClass.name.lowercase()
+if (clsName.contains("notification") || clsName.contains("expandable")) {
+return true
+}
+val parent = curr.parent
+curr = if (parent is View) parent else null
+}
+return false
+}
+private fun collectKeyguardTextViews(v: View?, out: MutableList) {
+if (v == null || v.visibility != View.VISIBLE || v.alpha <= 0.05f) return
+// Отсекаем дерево уведомлений целиком!
+if (isNotificationView(v)) return
+if (v is TextView) {
+if (!v.text.isNullOrBlank() && v.width > 0) {
+out.add(v)
+}
+} else if (v is ViewGroup) {
+for (i in 0 until v.childCount) {
+collectKeyguardTextViews(v.getChildAt(i), out)
+}
+}
+}
 }
