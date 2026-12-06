@@ -50,64 +50,68 @@ class LockscreenHook : IXposedHookLoadPackage {
                 for (r in attachedRoots) {
                     r.postInvalidate()
                 }
-            } catch (t: Throwable) {
-                XposedBridge.log("BetterLinage Prefs Error: ${t.message}")
-            }
+                  } catch (t: Throwable) {
+            XposedBridge.log("BetterLinage Prefs Error: ${t.message}")
         }
     }
+}
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != "com.android.systemui") return
 
-        XposedBridge.log("BetterLinage: LockscreenHook initialized in SystemUI (Anti-R8 mode)")
+
+        XposedBridge.log("BetterLinage: LockscreenHook started in SystemUI!")
         reloadPrefs()
 
         // 1. Защита цвета и шрифта даты от перезаписи системой
-        XposedBridge.hookAllMethods(TextView::class.java, "setTextColor", object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam) {
-                val tv = param.thisObject as? TextView ?: return
-                if (syncDateEnabled && "ios8_synced_date" == tv.tag && currentClockColor != Color.TRANSPARENT) {
-                    if (param.args.size == 1 && param.args[0] is Int) {
-                        param.args[0] = currentClockColor
+        try {
+            XposedBridge.hookAllMethods(TextView::class.java, "setTextColor", object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val tv = param.thisObject as? TextView ?: return
+                    if (syncDateEnabled && "ios8_synced_date" == tv.tag && currentClockColor != Color.TRANSPARENT) {
+                        if (param.args.size == 1 && param.args[0] is Int) {
+                            param.args[0] = currentClockColor
+                        }
                     }
                 }
-            }
-        })
+            })
 
-        XposedBridge.hookAllMethods(TextView::class.java, "setTypeface", object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam) {
-                val tv = param.thisObject as? TextView ?: return
-                if (syncDateEnabled && "ios8_synced_date" == tv.tag && currentClockFont != null) {
-                    if (param.args.isNotEmpty()) {
-                        param.args[0] = currentClockFont
+            XposedBridge.hookAllMethods(TextView::class.java, "setTypeface", object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val tv = param.thisObject as? TextView ?: return
+                    if (syncDateEnabled && "ios8_synced_date" == tv.tag && currentClockFont != null) {
+                        if (param.args.isNotEmpty()) {
+                            param.args[0] = currentClockFont
+                        }
                     }
                 }
-            }
-        })
+            })
+        } catch (t: Throwable) {
+            XposedBridge.log("BetterLinage TextView hook err: ${t.message}")
+        }
 
-        // 2. Защита скрытого замка от возврата в VISIBLE
-        XposedBridge.hookAllMethods(View::class.java, "setVisibility", object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam) {
-                val v = param.thisObject as? View ?: return
-                if (hideLockEnabled && "ios8_hidden_lock" == v.tag && param.args[0] == View.VISIBLE) {
-                    param.args[0] = View.INVISIBLE
+        // 2. Обход R8 и ограничений ART: цепляемся за DecorView (корневое окно SystemUI)
+        try {
+            val decorViewClass = Class.forName("com.android.internal.policy.DecorView")
+            XposedBridge.hookAllMethods(decorViewClass, "onAttachedToWindow", object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val rootView = param.thisObject as? ViewGroup ?: return
+                    XposedBridge.log("BetterLinage: DecorView attached!")
+
+                    if (!receiverRegistered && rootView.context != null) {
+                        registerLiveReceiver(rootView.context.applicationContext)
+                    }
+
+                    if ("betterlineage_ls_attached" != rootView.tag) {
+                        attachLockscreenHooks(rootView)
+                    }
                 }
-            }
-        })
+            })
+        } catch (t: Throwable) {
+            XposedBridge.log("BetterLinage DecorView hook err: ${t.message}")
+        }
+    }
 
-        // 3. Обход R8-обфускации: цепляемся за базовый View.onAttachedToWindow
-        // Находим корневой контейнер окна SystemUI, содержащий элементы локскрина
-        XposedBridge.hookAllMethods(View::class.java, "onAttachedToWindow", object : XC_MethodHook() {
-            override fun afterHookedMethod(param: MethodHookParam) {
-                val v = param.thisObject as? View ?: return
-                val rootView = v.rootView as? ViewGroup ?: return
-
-                if (!receiverRegistered && rootView.context != null) {
-                    registerLiveReceiver(rootView.context.applicationContext)
-                }
-
-                if ("betterlineage_ls_attached" != rootView.tag) {
-                    // Проверяем, что это полноэкранное окно SystemUI (шторка / локскрин), а не тост или статус-бар
                     val dm = rootView.resources.displayMetrics
                     if (rootView.height >= dm.heightPixels * 0.8 || rootView.layoutParams?.height == ViewGroup.LayoutParams.MATCH_PARENT) {
                         attachLockscreenHooks(rootView)
