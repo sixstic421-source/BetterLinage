@@ -340,7 +340,7 @@ curr = if (parent is View) parent else null
 }
 return false
 }
-private fun collectKeyguardTextViews(v: View?, out: MutableList) {
+private fun collectKeyguardTextViews(v: View?, out: MutableList<TextViev>) {
 if (v == null || v.visibility != View.VISIBLE || v.alpha <= 0.05f) return
 // Отсекаем дерево уведомлений целиком!
 if (isNotificationView(v)) return
@@ -351,7 +351,6 @@ out.add(v)
 } else if (v is ViewGroup) {
 for (i in 0 until v.childCount) {
 collectKeyguardTextViews(v.getChildAt(i), out)
-}
 }
 }
 }
