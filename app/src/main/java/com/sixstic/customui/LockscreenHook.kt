@@ -287,7 +287,6 @@ try {
 return ctx.getColor(android.R.color.system_accent1_100)
 } catch (_: Throwable) {
 }
-}
 val ta = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.colorPrimary))
 val accent = ta.getColor(0, Color.WHITE)
 ta.recycle()
