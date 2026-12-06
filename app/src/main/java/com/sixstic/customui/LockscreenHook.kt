@@ -28,7 +28,7 @@ class LockscreenHook : IXposedHookLoadPackage {
 
         @Volatile private var syncDateEnabled: Boolean = true
         @Volatile private var hideLockEnabled: Boolean = false
-        @Volatile private var clockAlign: Int = 0 // 0 = Left, 1 = Center, 2 = Right
+        @Volatile private var clockAlign: Int = 0
         @Volatile private var offsetXdp: Float = 0f
         @Volatile private var offsetYdp: Float = 0f
 
@@ -50,18 +50,18 @@ class LockscreenHook : IXposedHookLoadPackage {
                 for (r in attachedRoots) {
                     r.postInvalidate()
                 }
-                  } catch (t: Throwable) {
-            XposedBridge.log("BetterLinage Prefs Error: ${t.message}")
+            } catch (t: Throwable) {
+                XposedBridge.log("BetterLinage Prefs Error: ${t.message}")
+            }
         }
+    }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != "com.android.systemui") return
 
-
         XposedBridge.log("BetterLinage: LockscreenHook started in SystemUI!")
         reloadPrefs()
 
-        // 1. Защита цвета и шрифта даты от перезаписи системой
         try {
             XposedBridge.hookAllMethods(TextView::class.java, "setTextColor", object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
@@ -88,7 +88,6 @@ class LockscreenHook : IXposedHookLoadPackage {
             XposedBridge.log("BetterLinage TextView hook err: ${t.message}")
         }
 
-        // 2. Обход R8 и ограничений ART: цепляемся за DecorView (корневое окно SystemUI)
         try {
             val decorViewClass = Class.forName("com.android.internal.policy.DecorView")
             XposedBridge.hookAllMethods(decorViewClass, "onAttachedToWindow", object : XC_MethodHook() {
@@ -108,15 +107,6 @@ class LockscreenHook : IXposedHookLoadPackage {
         } catch (t: Throwable) {
             XposedBridge.log("BetterLinage DecorView hook err: ${t.message}")
         }
-    }
-
-                    val dm = rootView.resources.displayMetrics
-                    if (rootView.height >= dm.heightPixels * 0.8 || rootView.layoutParams?.height == ViewGroup.LayoutParams.MATCH_PARENT) {
-                        attachLockscreenHooks(rootView)
-                    }
-                }
-            }
-        })
     }
 
     private fun registerLiveReceiver(context: Context) {
