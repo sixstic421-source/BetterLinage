@@ -53,7 +53,6 @@ class LockscreenHook : IXposedHookLoadPackage {
                   } catch (t: Throwable) {
             XposedBridge.log("BetterLinage Prefs Error: ${t.message}")
         }
-    }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != "com.android.systemui") return
