@@ -295,16 +295,15 @@ return accent
 }
 return Color.argb(255, r, g, b)
 }
-private fun collectVisibleTextViews(v: View?, out: MutableList) {
-if (v == null || v.visibility != View.VISIBLE || v.alpha <= 0.05f) return
-if (v is TextView) {
-if (!v.text.isNullOrBlank() && v.width > 0) {
-out.add(v)
-}
-} else if (v is ViewGroup) {
-for (i in 0 until v.childCount) {
-collectVisibleTextViews(v.getChildAt(i), out)
-}
-}
-}
-}
+    private fun collectVisibleTextViews(v: View?, out: MutableList<TextView>) {
+        if (v == null || v.visibility != View.VISIBLE || v.alpha <= 0.05f) return
+        if (v is TextView) {
+            if (!v.text.isNullOrBlank() && v.width > 0) {
+                out.add(v)
+            }
+        } else if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                collectVisibleTextViews(v.getChildAt(i), out)
+            }
+        }
+    }
