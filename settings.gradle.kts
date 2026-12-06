@@ -10,7 +10,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("https://aliyun.com") }
+        maven { url = uri("https://huaweicloud.com") }
     }
 }
 rootProject.name = "BetterLinage"
