@@ -7,13 +7,12 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
-        <!-- Мета-данные Xposed / LSPosed -->
         <meta-data
             android:name="xposedmodule"
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="Модульная кастомизация LineageOS (Lockscreen, StatusBar, Dock)" />
+            android:value="Модульная кастомизация LineageOS" />
         <meta-data
             android:name="xposedminversion"
             android:value="93" />
