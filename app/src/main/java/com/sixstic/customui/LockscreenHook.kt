@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -16,7 +17,6 @@ import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XSharedPreferences
 import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 import kotlin.math.abs
 
@@ -48,7 +48,7 @@ class LockscreenHook : IXposedHookLoadPackage {
                 offsetYdp = prefs.getFloat(Prefs.KEY_LS_OFFSET_Y, 0f)
 
                 for (r in attachedRoots) {
-                    r.invalidate()
+                    r.postInvalidate()
                 }
             } catch (t: Throwable) {
                 XposedBridge.log("BetterLinage Prefs Error: ${t.message}")
@@ -59,6 +59,7 @@ class LockscreenHook : IXposedHookLoadPackage {
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != "com.android.systemui") return
 
+        XposedBridge.log("BetterLinage: LockscreenHook initialized in SystemUI (Anti-R8 mode)")
         reloadPrefs()
 
         // 1. Защита цвета и шрифта даты от перезаписи системой
@@ -94,46 +95,26 @@ class LockscreenHook : IXposedHookLoadPackage {
             }
         })
 
-        // 3. Прямой перехват классов иконки замка
-        val iconClasses = arrayOf(
-            "com.android.systemui.keyguard.ui.view.DeviceEntryIconView",
-            "com.android.keyguard.LockIconView"
-        )
-        for (clsName in iconClasses) {
-            try {
-                val clazz = XposedHelpers.findClass(clsName, lpparam.classLoader)
-                XposedBridge.hookAllMethods(clazz, "onAttachedToWindow", object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        (param.thisObject as? View)?.let { handleLockIcon(it) }
-                    }
-                })
-                XposedBridge.hookAllMethods(clazz, "onFinishInflate", object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        (param.thisObject as? View)?.let { handleLockIcon(it) }
-                    }
-                })
-            } catch (_: Throwable) {
-            }
-        }
+        // 3. Обход R8-обфускации: цепляемся за базовый View.onAttachedToWindow
+        // Находим корневой контейнер окна SystemUI, содержащий элементы локскрина
+        XposedBridge.hookAllMethods(View::class.java, "onAttachedToWindow", object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) {
+                val v = param.thisObject as? View ?: return
+                val rootView = v.rootView as? ViewGroup ?: return
 
-        // 4. Хук на корневые контейнеры экрана блокировки
-        val rootClasses = arrayOf(
-            "com.android.systemui.keyguard.ui.view.KeyguardRootView",
-            "com.android.systemui.shade.NotificationShadeWindowView"
-        )
-        for (clsName in rootClasses) {
-            try {
-                val clazz = XposedHelpers.findClass(clsName, lpparam.classLoader)
-                XposedBridge.hookAllMethods(clazz, "onAttachedToWindow", object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val root = param.thisObject as? ViewGroup ?: return
-                        registerLiveReceiver(root.context.applicationContext)
-                        attachLockscreenHooks(root)
+                if (!receiverRegistered && rootView.context != null) {
+                    registerLiveReceiver(rootView.context.applicationContext)
+                }
+
+                if ("betterlineage_ls_attached" != rootView.tag) {
+                    // Проверяем, что это полноэкранное окно SystemUI (шторка / локскрин), а не тост или статус-бар
+                    val dm = rootView.resources.displayMetrics
+                    if (rootView.height >= dm.heightPixels * 0.8 || rootView.layoutParams?.height == ViewGroup.LayoutParams.MATCH_PARENT) {
+                        attachLockscreenHooks(rootView)
                     }
-                })
-            } catch (_: Throwable) {
+                }
             }
-        }
+        })
     }
 
     private fun registerLiveReceiver(context: Context) {
@@ -143,7 +124,18 @@ class LockscreenHook : IXposedHookLoadPackage {
             val filter = IntentFilter(Prefs.ACTION_SETTINGS_CHANGED)
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context?, intent: Intent?) {
-                    reloadPrefs()
+                    if (intent != null && intent.hasExtra(Prefs.KEY_LS_CLOCK_ALIGN)) {
+                        syncDateEnabled = intent.getBooleanExtra(Prefs.KEY_LS_SYNC_DATE, syncDateEnabled)
+                        hideLockEnabled = intent.getBooleanExtra(Prefs.KEY_LS_HIDE_LOCK, hideLockEnabled)
+                        clockAlign = intent.getIntExtra(Prefs.KEY_LS_CLOCK_ALIGN, clockAlign)
+                        offsetXdp = intent.getFloatExtra(Prefs.KEY_LS_OFFSET_X, offsetXdp)
+                        offsetYdp = intent.getFloatExtra(Prefs.KEY_LS_OFFSET_Y, offsetYdp)
+                        for (r in attachedRoots) {
+                            r.postInvalidate()
+                        }
+                    } else {
+                        reloadPrefs()
+                    }
                 }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -151,7 +143,9 @@ class LockscreenHook : IXposedHookLoadPackage {
             } else {
                 context.registerReceiver(receiver, filter)
             }
-        } catch (_: Throwable) {
+            XposedBridge.log("BetterLinage: Live BroadcastReceiver registered!")
+        } catch (t: Throwable) {
+            XposedBridge.log("BetterLinage Receiver Error: ${t.message}")
         }
     }
 
@@ -159,6 +153,7 @@ class LockscreenHook : IXposedHookLoadPackage {
         if ("betterlineage_ls_attached" == root.tag) return
         root.tag = "betterlineage_ls_attached"
         attachedRoots.add(root)
+        XposedBridge.log("BetterLinage: Attached PreDrawListener to root ${root.javaClass.name}")
 
         val context = root.context
         val metrics = context.resources.displayMetrics
@@ -169,20 +164,12 @@ class LockscreenHook : IXposedHookLoadPackage {
         val newLockId = context.resources.getIdentifier("device_entry_icon_view", "id", "com.android.systemui")
         val oldLockId = context.resources.getIdentifier("lock_icon_view", "id", "com.android.systemui")
 
-        // Системные ID контейнеров часов в AOSP / LineageOS 24
-        val clockIds = intArrayOf(
-            context.resources.getIdentifier("lockscreen_clock_view", "id", "com.android.systemui"),
-            context.resources.getIdentifier("lockscreen_clock_view_large", "id", "com.android.systemui"),
-            context.resources.getIdentifier("clock_view", "id", "com.android.systemui"),
-            context.resources.getIdentifier("keyguard_clock_container", "id", "com.android.systemui")
-        )
-
         root.viewTreeObserver.addOnPreDrawListener(ViewTreeObserver.OnPreDrawListener {
             // А. Управление иконкой замка
             if (newLockId != 0) root.findViewById<View>(newLockId)?.let { handleLockIcon(it) }
             if (oldLockId != 0) root.findViewById<View>(oldLockId)?.let { handleLockIcon(it) }
 
-            // Б. Поиск всех видимых TextView (игнорируя ТОЛЬКО стек уведомлений)
+            // Б. Поиск часов и элементов даты (исключая уведомления)
             val screenWidth = metrics.widthPixels.toFloat()
             val screenHeight = metrics.heightPixels
             val bottomLimitPx = screenHeight * 0.85f
@@ -205,22 +192,16 @@ class LockscreenHook : IXposedHookLoadPackage {
             val offsetXpx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, offsetXdp, metrics)
             val offsetYpx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, offsetYdp, metrics)
 
-            // В. Находим целевой View часов (либо найденный TextView, либо системный контейнер часов)
-            var targetClockView: View = clockTv
-            for (cid in clockIds) {
-                if (cid != 0) {
-                    val found = root.findViewById<View>(cid)
-                    if (found != null && found.visibility == View.VISIBLE && found.width > 0) {
-                        targetClockView = found
-                        break
-                    }
-                }
+            // В. Позиционирование и сдвиг часов
+            val clockShift = calculateViewShiftX(clockTv, clockAlign, offsetXpx, screenWidth, sidePaddingPx)
+            if (abs(clockTv.translationX - clockShift) > 0.5f) {
+                clockTv.translationX = clockShift
+            }
+            if (abs(clockTv.translationY - offsetYpx) > 0.5f) {
+                clockTv.translationY = offsetYpx
             }
 
-            val clockShift = calculateViewShiftX(targetClockView, clockTv, clockAlign, offsetXpx, screenWidth, sidePaddingPx)
-            targetClockView.translationX = clockShift
-            targetClockView.translationY = offsetYpx
-            // Г. Синхронизация и позиционирование ТОЛЬКО даты/Smartspace (исключая уведомления)
+            // Г. Синхронизация и позиционирование даты
             val paintColor = clockTv.paint?.color ?: clockTv.currentTextColor
             val liveColor = resolveLiveClockColor(clockTv.context, paintColor)
             val liveFont = clockTv.typeface
@@ -230,16 +211,19 @@ class LockscreenHook : IXposedHookLoadPackage {
 
             for (tv in visibleTexts) {
                 if (tv == clockTv || tv.textSize >= largeThresholdPx) continue
-                if (isDescendantOf(tv, targetClockView)) continue
 
                 val loc = IntArray(2)
                 tv.getLocationOnScreen(loc)
                 val baseTopY = loc[1] - tv.translationY
 
                 if (baseTopY > statusBarLimitPx && baseTopY < bottomLimitPx) {
-                    val dateShift = calculateViewShiftX(tv, tv, clockAlign, offsetXpx, screenWidth, sidePaddingPx)
-                    tv.translationX = dateShift
-                    tv.translationY = offsetYpx
+                    val dateShift = calculateViewShiftX(tv, clockAlign, offsetXpx, screenWidth, sidePaddingPx)
+                    if (abs(tv.translationX - dateShift) > 0.5f) {
+                        tv.translationX = dateShift
+                    }
+                    if (abs(tv.translationY - offsetYpx) > 0.5f) {
+                        tv.translationY = offsetYpx
+                    }
 
                     if (syncDateEnabled) {
                         if ("ios8_synced_date" != tv.tag) tv.tag = "ios8_synced_date"
@@ -256,28 +240,32 @@ class LockscreenHook : IXposedHookLoadPackage {
     }
 
     private fun calculateViewShiftX(
-        targetView: View,
-        measureTv: TextView,
+        tv: TextView,
         align: Int,
         userOffsetX: Float,
         screenWidth: Float,
         sidePadding: Float
     ): Float {
-        val loc = IntArray(2)
-        targetView.getLocationOnScreen(loc)
-        val baseLeft = loc[0] - targetView.translationX
+        val vertGravity = tv.gravity and Gravity.VERTICAL_GRAVITY_MASK
+        if ((tv.gravity and Gravity.HORIZONTAL_GRAVITY_MASK) != Gravity.START) {
+            tv.gravity = Gravity.START or vertGravity
+        }
 
-        val textStr = measureTv.text?.toString() ?: ""
+        val loc = IntArray(2)
+        tv.getLocationOnScreen(loc)
+        val baseLeft = loc[0] - tv.translationX
+
+        val textStr = tv.text?.toString() ?: ""
         val lines = textStr.split("\n")
         var measuredTextWidth = 0f
         for (line in lines) {
-            val w = measureTv.paint?.measureText(line) ?: 0f
+            val w = tv.paint?.measureText(line) ?: 0f
             if (w > measuredTextWidth) measuredTextWidth = w
         }
-        val effectiveWidth = if (measuredTextWidth > 0f && measuredTextWidth < targetView.width) {
+        val effectiveWidth = if (measuredTextWidth > 0f && measuredTextWidth < tv.width) {
             measuredTextWidth
         } else {
-            targetView.width.toFloat()
+            tv.width.toFloat()
         }
 
         val alignShiftX = when (align) {
@@ -288,21 +276,22 @@ class LockscreenHook : IXposedHookLoadPackage {
         return alignShiftX + userOffsetX
     }
 
-    private fun isDescendantOf(child: View, parent: View): Boolean {
-        var curr: View? = child
-        while (curr != null) {
-            if (curr == parent) return true
-            val p = curr.parent
-            curr = if (p is View) p else null
+    private fun isNotificationContainer(v: View): Boolean {
+        if (v.id != View.NO_ID && v.id > 0) {
+            try {
+                val resName = v.resources.getResourceEntryName(v.id)
+                if (resName == "notification_stack_scroller" ||
+                    resName == "expandableNotificationRow" ||
+                    resName == "notification_shelf" ||
+                    resName == "quick_settings_panel" ||
+                    resName == "qs_frame"
+                ) {
+                    return true
+                }
+            } catch (_: Throwable) {
+            }
         }
         return false
-    }
-
-    private fun isNotificationStack(v: View): Boolean {
-        val clsName = v.javaClass.name
-        return clsName.contains("NotificationStackScrollLayout") ||
-                clsName.contains("ExpandableNotificationRow") ||
-                clsName.contains("NotificationShelf")
     }
 
     private fun resolveLiveClockColor(ctx: Context, rawColor: Int): Int {
@@ -338,7 +327,7 @@ class LockscreenHook : IXposedHookLoadPackage {
 
     private fun collectKeyguardTextViews(v: View?, out: java.util.ArrayList<TextView>) {
         if (v == null || v.visibility != View.VISIBLE || v.alpha <= 0.05f) return
-        if (isNotificationStack(v)) return
+        if (isNotificationContainer(v)) return
 
         if (v is TextView) {
             if (!v.text.isNullOrBlank() && v.width > 0) {
