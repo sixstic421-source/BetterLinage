@@ -10,6 +10,7 @@ import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
@@ -26,6 +27,7 @@ public class UiHooks {
     private static volatile long lastScanMs = 0L;
     private static volatile WeakReference<TextView> clockRef = new WeakReference<>(null);
     private static final List<WeakReference<TextView>> dateRefs = new ArrayList<>();
+    private static final List<WeakReference<ImageView>> dateIconRefs = new ArrayList<>();
     private static volatile WeakReference<View> lockRef = new WeakReference<>(null);
     private static volatile WeakReference<View> sbClockRef = new WeakReference<>(null);
     private static volatile WeakReference<View> sbLeftRef = new WeakReference<>(null);
@@ -58,7 +60,8 @@ public class UiHooks {
                     int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
                     float bottomLimitPx = screenHeight * 0.70f;
 
-                    lockRef = new WeakReference<>(findLockIconInRoot(root, context));
+                    View foundLock = findLockIconInRoot(root, context);
+                    lockRef = new WeakReference<>(foundLock);
 
                     View sb = findViewByResName(root, "status_bar");
                     View sbContainer = sb != null ? sb : root;
@@ -69,7 +72,8 @@ public class UiHooks {
                     sbWifiRef = new WeakReference<>(w);
 
                     List<TextView> visibleTexts = new ArrayList<>();
-                    collectKeyguardClockAndDateViews(root, visibleTexts);
+                    List<ImageView> visibleIcons = new ArrayList<>();
+                    collectKeyguardElements(root, visibleTexts, visibleIcons, foundLock);
 
                     TextView foundClock = null;
                     float maxTextSize = 0f;
@@ -93,6 +97,7 @@ public class UiHooks {
 
                     clockRef = new WeakReference<>(foundClock);
                     dateRefs.clear();
+                    dateIconRefs.clear();
 
                     if (foundClock != null) {
                         int[] cLoc = new int[2];
@@ -106,6 +111,18 @@ public class UiHooks {
                             float baseTopY = loc[1] - tv.getTranslationY();
                             if (baseTopY > statusBarLimitPx && Math.abs(baseTopY - clockBaseY) < (160f * density)) {
                                 dateRefs.add(new WeakReference<>(tv));
+                            }
+                        }
+
+                        // Ищем мини-иконки рядом с датой (будильник, DND, погода и т.д.)
+                        for (ImageView iv : visibleIcons) {
+                            int[] loc = new int[2];
+                            iv.getLocationOnScreen(loc);
+                            float baseTopY = loc[1] - iv.getTranslationY();
+                            if (baseTopY > statusBarLimitPx
+                                    && Math.abs(baseTopY - clockBaseY) < (160f * density)
+                                    && iv.getWidth() > 0 && iv.getWidth() < (48f * density)) {
+                                dateIconRefs.add(new WeakReference<>(iv));
                             }
                         }
                     }
@@ -140,9 +157,19 @@ public class UiHooks {
                 currentClockColor = liveColor;
                 if (liveFont != null) currentClockFont = liveFont;
 
+                float primaryDateBottomY = 0f;
+                float primaryDateTopY = 0f;
+
                 for (int i = 0; i < dateRefs.size(); i++) {
                     TextView tv = dateRefs.get(i).get();
                     if (tv == null || !tv.isShown()) continue;
+
+                    if (primaryDateBottomY == 0f) {
+                        int[] dLoc = new int[2];
+                        tv.getLocationOnScreen(dLoc);
+                        primaryDateTopY = dLoc[1] - tv.getTranslationY();
+                        primaryDateBottomY = primaryDateTopY + tv.getHeight();
+                    }
 
                     float dateShiftX = calculateShiftX(tv, XposedInit.clockAlign, offsetXpx, screenWidth, sidePaddingPx);
                     applyTranslation(tv, dateShiftX, offsetYpx);
@@ -168,10 +195,72 @@ public class UiHooks {
                         tv.setTag(null);
                     }
                 }
+
+                // Позиционируем иконки рядом с датой (DND, будильник и т.д.)
+                positionDateIcons(screenWidth, sidePaddingPx, density, offsetXpx, offsetYpx, primaryDateTopY, primaryDateBottomY);
+
                 return true;
             }
         });
     }
+    private static void positionDateIcons(float screenWidth, float sidePaddingPx, float density,
+                                          float offsetXpx, float offsetYpx,
+                                          float dateBaseTopY, float dateBaseBottomY) {
+        List<ImageView> activeIcons = new ArrayList<>();
+        float totalIconsWidth = 0f;
+        float gapPx = 6f * density;
+
+        for (int i = 0; i < dateIconRefs.size(); i++) {
+            ImageView iv = dateIconRefs.get(i).get();
+            if (iv != null && iv.isShown() && iv.getWidth() > 0) {
+                activeIcons.add(iv);
+                totalIconsWidth += iv.getWidth();
+            }
+        }
+        if (activeIcons.isEmpty()) return;
+        totalIconsWidth += gapPx * (activeIcons.size() - 1);
+
+        float cursorX = 0f;
+        if (XposedInit.clockAlign == 1) {
+            // Часы и дата по центру -> иконки ровно под датой по центру
+            cursorX = (screenWidth - totalIconsWidth) / 2f;
+        } else if (XposedInit.clockAlign == 2) {
+            // Часы и дата справа -> иконки слева на той же высоте
+            cursorX = sidePaddingPx;
+        }
+
+        for (int i = 0; i < activeIcons.size(); i++) {
+            ImageView iv = activeIcons.get(i);
+            int[] loc = new int[2];
+            iv.getLocationOnScreen(loc);
+            float baseLeft = loc[0] - iv.getTranslationX();
+            float baseTop = loc[1] - iv.getTranslationY();
+
+            float targetShiftX;
+            float targetShiftY;
+
+            if (XposedInit.clockAlign == 0) {
+                // Слева: стандартное место + пользовательский сдвиг
+                targetShiftX = offsetXpx;
+                targetShiftY = offsetYpx;
+            } else if (XposedInit.clockAlign == 1) {
+                // По центру: под датой
+                targetShiftX = (cursorX - baseLeft) + offsetXpx;
+                float targetTop = (dateBaseBottomY > 0f ? dateBaseBottomY + (4f * density) : baseTop);
+                targetShiftY = (targetTop - baseTop) + offsetYpx;
+                cursorX += iv.getWidth() + gapPx;
+            } else {
+                // Справа: иконки слева на уровне даты
+                targetShiftX = (cursorX - baseLeft) + offsetXpx;
+                float targetTop = (dateBaseTopY > 0f ? dateBaseTopY + ((dateBaseBottomY - dateBaseTopY - iv.getHeight()) / 2f) : baseTop);
+                targetShiftY = (targetTop - baseTop) + offsetYpx;
+                cursorX += iv.getWidth() + gapPx;
+            }
+
+            applyTranslation(iv, targetShiftX, targetShiftY);
+        }
+    }
+
     private static void updateStatusBarFast(float barWidth, float density) {
         View clockView = sbClockRef.get();
         View leftSide = sbLeftRef.get();
@@ -351,47 +440,49 @@ public class UiHooks {
                 } catch (Throwable ignored) {
                 }
             }
-            TypedArray ta = ctx.obtainStyledAttributes(new int[]{android.R.attr.colorPrimary});
-            int accent = ta.getColor(0, Color.WHITE);
-            ta.recycle();
-            return accent;
-        }
-        return Color.argb(255, r, g, b);
-    }
-
-    private static boolean isExcludedContainer(View v) {
-        String resName = getResName(v);
-        if (resName.isEmpty()) return false;
-        return resName.contains("notification")
-                || resName.contains("qs_")
-                || resName.contains("quick_settings")
-                || resName.contains("bouncer")
-                || resName.contains("pin_")
-                || resName.contains("password")
-                || resName.contains("pattern")
-                || resName.contains("keyguard_message")
-                || resName.contains("emergency")
-                || resName.contains("volume");
-    }
-
-    private static void collectKeyguardClockAndDateViews(View v, List<TextView> out) {
-        if (v == null || v.getVisibility() != View.VISIBLE || v.getAlpha() <= 0.05f) return;
-        if (isExcludedContainer(v)) return;
-
-        if (v instanceof TextView) {
-            TextView tv = (TextView) v;
-            CharSequence cs = tv.getText();
-            if (cs != null && tv.getWidth() > 0) {
-                String s = cs.toString().trim();
-                if (s.length() > 1) {
-                    out.add(tv);
-                }
-            }
-        } else if (v instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) v;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                collectKeyguardClockAndDateViews(vg.getChildAt(i), out);
-            }
-        }
-    }
+TypedArray ta = ctx.obtainStyledAttributes(new int[]{android.R.attr.colorPrimary});
+int accent = ta.getColor(0, Color.WHITE);
+ta.recycle();
+return accent;
+}
+return Color.argb(255, r, g, b);
+}
+private static boolean isExcludedContainer(View v) {
+String resName = getResName(v);
+if (resName.isEmpty()) return false;
+return resName.contains("notification")
+|| resName.contains("qs_")
+|| resName.contains("quick_settings")
+|| resName.contains("bouncer")
+|| resName.contains("pin_")
+|| resName.contains("password")
+|| resName.contains("pattern")
+|| resName.contains("keyguard_message")
+|| resName.contains("emergency")
+|| resName.contains("volume");
+}
+private static void collectKeyguardElements(View v, List textsOut, List iconsOut, View lockView) {
+if (v == null || v == lockView || v.getVisibility() != View.VISIBLE || v.getAlpha() <= 0.05f) return;
+if (isExcludedContainer(v)) return;
+if (v instanceof TextView) {
+TextView tv = (TextView) v;
+CharSequence cs = tv.getText();
+if (cs != null && tv.getWidth() > 0) {
+String s = cs.toString().trim();
+if (s.length() > 1) {
+textsOut.add(tv);
+}
+}
+} else if (v instanceof ImageView) {
+ImageView iv = (ImageView) v;
+if (iv.getDrawable() != null && iv.getWidth() > 0) {
+iconsOut.add(iv);
+}
+} else if (v instanceof ViewGroup) {
+ViewGroup vg = (ViewGroup) v;
+for (int i = 0; i < vg.getChildCount(); i++) {
+collectKeyguardElements(vg.getChildAt(i), textsOut, iconsOut, lockView);
+}
+}
+}
 }
