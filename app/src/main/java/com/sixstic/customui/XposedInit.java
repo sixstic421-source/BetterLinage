@@ -73,6 +73,10 @@ public class XposedInit implements IXposedHookLoadPackage {
                 if (!receiverRegistered) {
                     ensureReceiver(tv.getContext());
                 }
+               
+                if (isSystemUI) {
+                    UiHooks.interceptEarlyView(tv);
+                }
 
                 View root = tv.getRootView();
                 if (root instanceof ViewGroup && !"bl_attached".equals(root.getTag())) {
