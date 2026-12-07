@@ -3,6 +3,7 @@ package com.sixstic.customui;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.Color;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -114,14 +115,19 @@ public class UiHooks {
                             }
                         }
 
-                        // Ищем мини-иконки рядом с датой (будильник, DND, погода и т.д.)
+                        // Ищем иконки рядом с датой (DND, будильник, погода и т.д.)
                         for (ImageView iv : visibleIcons) {
+                            String resName = getResName(iv);
+                            if (resName.contains("udfps") || resName.contains("fingerprint") || resName.contains("carrier")) {
+                                continue;
+                            }
                             int[] loc = new int[2];
                             iv.getLocationOnScreen(loc);
                             float baseTopY = loc[1] - iv.getTranslationY();
                             if (baseTopY > statusBarLimitPx
                                     && Math.abs(baseTopY - clockBaseY) < (160f * density)
-                                    && iv.getWidth() > 0 && iv.getWidth() < (48f * density)) {
+                                    && iv.getWidth() > 0 && iv.getWidth() < (40f * density)
+                                    && iv.getHeight() > 0 && iv.getHeight() < (40f * density)) {
                                 dateIconRefs.add(new WeakReference<>(iv));
                             }
                         }
@@ -157,22 +163,62 @@ public class UiHooks {
                 currentClockColor = liveColor;
                 if (liveFont != null) currentClockFont = liveFont;
 
-                float primaryDateBottomY = 0f;
-                float primaryDateTopY = 0f;
+                // Считаем ширину активных иконок заранее, чтобы при выравнивании по центру/справа сдвинуть дату
+                float gapDateToIcon = 8f * density;
+                float iconSpacing = 5f * density;
+                List<ImageView> activeIcons = new ArrayList<>();
+                float totalIconsBlockWidth = 0f;
+
+                for (int i = 0; i < dateIconRefs.size(); i++) {
+                    ImageView iv = dateIconRefs.get(i).get();
+                    if (iv != null && iv.isShown() && iv.getWidth() > 0) {
+                        activeIcons.add(iv);
+                        totalIconsBlockWidth += iv.getWidth();
+                    }
+                }
+                if (!activeIcons.isEmpty()) {
+                    totalIconsBlockWidth += iconSpacing * (activeIcons.size() - 1) + gapDateToIcon;
+                }
+
+                TextView primaryDateTv = null;
+                float primaryDateVisualRightX = 0f;
+                float primaryDateCenterY = 0f;
 
                 for (int i = 0; i < dateRefs.size(); i++) {
                     TextView tv = dateRefs.get(i).get();
                     if (tv == null || !tv.isShown()) continue;
 
-                    if (primaryDateBottomY == 0f) {
-                        int[] dLoc = new int[2];
-                        tv.getLocationOnScreen(dLoc);
-                        primaryDateTopY = dLoc[1] - tv.getTranslationY();
-                        primaryDateBottomY = primaryDateTopY + tv.getHeight();
+                    float dateShiftX = calculateShiftX(tv, XposedInit.clockAlign, offsetXpx, screenWidth, sidePaddingPx);
+
+                    // Если есть иконки напротив основной даты:
+                    // При выравнивании по центру (1) сдвигаем дату чуть влево на половину ширины иконок, чтобы блок [Дата + Иконки] был ровно по центру.
+                    // При выравнивании справа (2) сдвигаем дату влево на всю ширину иконок, чтобы иконки встали справа у края.
+                    if (primaryDateTv == null && !activeIcons.isEmpty()) {
+                        if (XposedInit.clockAlign == 1) {
+                    // Если есть иконки напротив основной даты:
+                    // При выравнивании по центру (1) сдвигаем дату чуть влево на половину ширины иконок, чтобы блок [Дата + Иконки] был ровно по центру.
+                    // При выравнивании справа (2) сдвигаем дату влево на всю ширину иконок, чтобы иконки встали справа у края.
+                    if (primaryDateTv == null && !activeIcons.isEmpty()) {
+                        if (XposedInit.clockAlign == 1) {
+                            dateShiftX -= (totalIconsBlockWidth / 2f);
+                        } else if (XposedInit.clockAlign == 2) {
+                            dateShiftX -= totalIconsBlockWidth;
+                        }
                     }
 
-                    float dateShiftX = calculateShiftX(tv, XposedInit.clockAlign, offsetXpx, screenWidth, sidePaddingPx);
                     applyTranslation(tv, dateShiftX, offsetYpx);
+
+                    if (primaryDateTv == null) {
+                        primaryDateTv = tv;
+                        int[] dLoc = new int[2];
+                        tv.getLocationOnScreen(dLoc);
+                        float baseLeft = dLoc[0] - tv.getTranslationX();
+                        float baseTop = dLoc[1] - tv.getTranslationY();
+                        float textW = getEffectiveTextWidth(tv);
+
+                        primaryDateVisualRightX = baseLeft + dateShiftX + textW;
+                        primaryDateCenterY = baseTop + offsetYpx + (tv.getHeight() / 2f);
+                    }
 
                     if (XposedInit.syncDateEnabled) {
                         if (!"ios8_synced_date".equals(tv.getTag())) {
@@ -196,38 +242,22 @@ public class UiHooks {
                     }
                 }
 
-                // Позиционируем иконки рядом с датой (DND, будильник и т.д.)
-                positionDateIcons(screenWidth, sidePaddingPx, density, offsetXpx, offsetYpx, primaryDateTopY, primaryDateBottomY);
+                // Выстраиваем иконки строго напротив даты по горизонтали и красим их
+                if (primaryDateTv != null && !activeIcons.isEmpty()) {
+                    positionAndTintDateIcons(activeIcons, primaryDateVisualRightX, primaryDateCenterY,
+                            gapDateToIcon, iconSpacing, liveColor);
+                }
 
                 return true;
             }
         });
     }
-    private static void positionDateIcons(float screenWidth, float sidePaddingPx, float density,
-                                          float offsetXpx, float offsetYpx,
-                                          float dateBaseTopY, float dateBaseBottomY) {
-        List<ImageView> activeIcons = new ArrayList<>();
-        float totalIconsWidth = 0f;
-        float gapPx = 6f * density;
 
-        for (int i = 0; i < dateIconRefs.size(); i++) {
-            ImageView iv = dateIconRefs.get(i).get();
-            if (iv != null && iv.isShown() && iv.getWidth() > 0) {
-                activeIcons.add(iv);
-                totalIconsWidth += iv.getWidth();
-            }
-        }
-        if (activeIcons.isEmpty()) return;
-        totalIconsWidth += gapPx * (activeIcons.size() - 1);
-
-        float cursorX = 0f;
-        if (XposedInit.clockAlign == 1) {
-            // Часы и дата по центру -> иконки ровно под датой по центру
-            cursorX = (screenWidth - totalIconsWidth) / 2f;
-        } else if (XposedInit.clockAlign == 2) {
-            // Часы и дата справа -> иконки слева на той же высоте
-            cursorX = sidePaddingPx;
-        }
+    private static void positionAndTintDateIcons(List<ImageView> activeIcons,
+                                                 float dateRightX, float dateCenterY,
+                                                 float gapDateToIcon, float iconSpacing,
+                                                 int liveColor) {
+        float cursorX = dateRightX + gapDateToIcon;
 
         for (int i = 0; i < activeIcons.size(); i++) {
             ImageView iv = activeIcons.get(i);
@@ -236,28 +266,26 @@ public class UiHooks {
             float baseLeft = loc[0] - iv.getTranslationX();
             float baseTop = loc[1] - iv.getTranslationY();
 
-            float targetShiftX;
-            float targetShiftY;
-
-            if (XposedInit.clockAlign == 0) {
-                // Слева: стандартное место + пользовательский сдвиг
-                targetShiftX = offsetXpx;
-                targetShiftY = offsetYpx;
-            } else if (XposedInit.clockAlign == 1) {
-                // По центру: под датой
-                targetShiftX = (cursorX - baseLeft) + offsetXpx;
-                float targetTop = (dateBaseBottomY > 0f ? dateBaseBottomY + (4f * density) : baseTop);
-                targetShiftY = (targetTop - baseTop) + offsetYpx;
-                cursorX += iv.getWidth() + gapPx;
-            } else {
-                // Справа: иконки слева на уровне даты
-                targetShiftX = (cursorX - baseLeft) + offsetXpx;
-                float targetTop = (dateBaseTopY > 0f ? dateBaseTopY + ((dateBaseBottomY - dateBaseTopY - iv.getHeight()) / 2f) : baseTop);
-                targetShiftY = (targetTop - baseTop) + offsetYpx;
-                cursorX += iv.getWidth() + gapPx;
-            }
+            float targetShiftX = cursorX - baseLeft;
+            float targetTop = dateCenterY - (iv.getHeight() / 2f);
+            float targetShiftY = targetTop - baseTop;
 
             applyTranslation(iv, targetShiftX, targetShiftY);
+
+            if (XposedInit.syncDateEnabled) {
+                if (!"ios8_synced_icon".equals(iv.getTag())) {
+                    iv.setTag("ios8_synced_icon");
+                }
+                iv.setColorFilter(liveColor, PorterDuff.Mode.SRC_IN);
+                if (iv.getAlpha() < 0.95f && iv.getAlpha() > 0.2f) {
+                    iv.setAlpha(1.0f);
+                }
+            } else if ("ios8_synced_icon".equals(iv.getTag())) {
+                iv.setTag(null);
+                iv.clearColorFilter();
+            }
+
+            cursorX += iv.getWidth() + iconSpacing;
         }
     }
 
@@ -384,11 +412,14 @@ public class UiHooks {
         }
     }
 
-    private static float calculateShiftX(TextView tv, int align, float userOffsetX, float screenWidth, float sidePadding) {
-        int[] loc = new int[2];
-        tv.getLocationOnScreen(loc);
-        float baseLeft = loc[0] - tv.getTranslationX();
-
+    private static float getEffectiveTextWidth(TextView tv) {
+        CharSequence cs = tv.getText();
+        String textStr = cs != null ? cs.toString() : "";
+        String[] lines = textStr.split("\n");
+        float measuredTextWidth = 0f;
+        for (String line : lines) {
+            float w = tv.getPaint() != null ? tv.getPaint().measureText(line) : 0f;
+    private static float getEffectiveTextWidth(TextView tv) {
         CharSequence cs = tv.getText();
         String textStr = cs != null ? cs.toString() : "";
         String[] lines = textStr.split("\n");
@@ -397,10 +428,16 @@ public class UiHooks {
             float w = tv.getPaint() != null ? tv.getPaint().measureText(line) : 0f;
             if (w > measuredTextWidth) measuredTextWidth = w;
         }
-
-        float effectiveWidth = (measuredTextWidth > 0f && measuredTextWidth < tv.getWidth())
+        return (measuredTextWidth > 0f && measuredTextWidth < tv.getWidth())
                 ? measuredTextWidth
                 : tv.getWidth();
+    }
+
+    private static float calculateShiftX(TextView tv, int align, float userOffsetX, float screenWidth, float sidePadding) {
+        int[] loc = new int[2];
+        tv.getLocationOnScreen(loc);
+        float baseLeft = loc[0] - tv.getTranslationX();
+        float effectiveWidth = getEffectiveTextWidth(tv);
 
         float alignShiftX = 0f;
         if (align == 1) {
@@ -440,49 +477,51 @@ public class UiHooks {
                 } catch (Throwable ignored) {
                 }
             }
-TypedArray ta = ctx.obtainStyledAttributes(new int[]{android.R.attr.colorPrimary});
-int accent = ta.getColor(0, Color.WHITE);
-ta.recycle();
-return accent;
-}
-return Color.argb(255, r, g, b);
-}
-private static boolean isExcludedContainer(View v) {
-String resName = getResName(v);
-if (resName.isEmpty()) return false;
-return resName.contains("notification")
-|| resName.contains("qs_")
-|| resName.contains("quick_settings")
-|| resName.contains("bouncer")
-|| resName.contains("pin_")
-|| resName.contains("password")
-|| resName.contains("pattern")
-|| resName.contains("keyguard_message")
-|| resName.contains("emergency")
-|| resName.contains("volume");
-}
-private static void collectKeyguardElements(View v, List textsOut, List iconsOut, View lockView) {
-if (v == null || v == lockView || v.getVisibility() != View.VISIBLE || v.getAlpha() <= 0.05f) return;
-if (isExcludedContainer(v)) return;
-if (v instanceof TextView) {
-TextView tv = (TextView) v;
-CharSequence cs = tv.getText();
-if (cs != null && tv.getWidth() > 0) {
-String s = cs.toString().trim();
-if (s.length() > 1) {
-textsOut.add(tv);
-}
-}
-} else if (v instanceof ImageView) {
-ImageView iv = (ImageView) v;
-if (iv.getDrawable() != null && iv.getWidth() > 0) {
-iconsOut.add(iv);
-}
-} else if (v instanceof ViewGroup) {
-ViewGroup vg = (ViewGroup) v;
-for (int i = 0; i < vg.getChildCount(); i++) {
-collectKeyguardElements(vg.getChildAt(i), textsOut, iconsOut, lockView);
-}
-}
-}
+            TypedArray ta = ctx.obtainStyledAttributes(new int[]{android.R.attr.colorPrimary});
+            int accent = ta.getColor(0, Color.WHITE);
+            ta.recycle();
+            return accent;
+        }
+        return Color.argb(255, r, g, b);
+    }
+
+    private static boolean isExcludedContainer(View v) {
+        String resName = getResName(v);
+        if (resName.isEmpty()) return false;
+        return resName.contains("notification")
+                || resName.contains("qs_")
+                || resName.contains("quick_settings")
+                || resName.contains("bouncer")
+                || resName.contains("pin_")
+                || resName.contains("password")
+                || resName.contains("pattern")
+                || resName.contains("keyguard_message")
+                || resName.contains("emergency")
+                || resName.contains("volume");
+    }
+
+    private static void collectKeyguardElements(View v, List<TextView> textsOut, List<ImageView> iconsOut, View lockView) {
+        if (v == null || v == lockView || v.getVisibility() != View.VISIBLE || v.getAlpha() <= 0.05f) return;
+        if (isExcludedContainer(v)) return;
+        if (v instanceof TextView) {
+            TextView tv = (TextView) v;
+            CharSequence cs = tv.getText();
+            if (cs != null && tv.getWidth() > 0) {
+                String s = cs.toString().trim();
+                if (s.length() > 1) {
+                    textsOut.add(tv);
+                }
+            }
+        } else if (v instanceof ImageView) {
+            ImageView iv = (ImageView) v;
+            if (iv.getDrawable() != null && iv.getWidth() > 0) {
+                iconsOut.add(iv);
+            }
+        } else if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                collectKeyguardElements(vg.getChildAt(i), textsOut, iconsOut, lockView);
+            }
+        }
+    }
 }
