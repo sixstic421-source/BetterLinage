@@ -11,6 +11,8 @@ import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -18,12 +20,19 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
 public class UiHooks {
 
     public static volatile int currentClockColor = Color.TRANSPARENT;
     public static volatile Typeface currentClockFont = null;
     public static volatile float targetClockX = 0f;
     public static volatile float targetClockY = 0f;
+
+    // Кривая плавных анимаций в стиле iOS
+    private static final Interpolator IOS_EASE_OUT = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
 
     private static volatile long lastScanMs = 0L;
     private static volatile WeakReference<TextView> clockRef = new WeakReference<>(null);
@@ -33,6 +42,26 @@ public class UiHooks {
     private static volatile WeakReference<View> sbClockRef = new WeakReference<>(null);
     private static volatile WeakReference<View> sbLeftRef = new WeakReference<>(null);
     private static volatile WeakReference<View> sbWifiRef = new WeakReference<>(null);
+
+    // Вызови этот метод в XposedInit.handleLoadPackage(lpparam)
+    public static void hookSmoothAnimations(XC_LoadPackage.LoadPackageParam lpparam) {
+        if (!"android".equals(lpparam.packageName) && !"com.android.systemui".equals(lpparam.packageName)) return;
+        try {
+            XposedHelpers.findAndHookMethod(
+                    "android.view.animation.AnimationUtils",
+                    lpparam.classLoader,
+                    "loadInterpolator",
+                    Context.class,
+                    int.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            param.setResult(IOS_EASE_OUT);
+                        }
+                    }
+            );
+        } catch (Throwable ignored) {}
+    }
 
     public static void forceRefreshNow() {
         lastScanMs = 0L;
@@ -178,33 +207,29 @@ public class UiHooks {
             ImageView iv = ref.get();
             if (iv != null && iv.isShown() && iv.getWidth() > 0) {
                 activeIcons.add(iv);
-                totalIconsBlockWidth += iv.getWidth();
-            }
-        }
-        if (!activeIcons.isEmpty()) {
-            totalIconsBlockWidth += iconSpacing * (activeIcons.size() - 1) + gapDateToIcon;
-        }
-
-        TextView primaryDateTv = null;
-        float dateRightX = 0f;
-        float dateCenterY = 0f;
-
-        for (WeakReference<TextView> ref : dateRefs) {
-            TextView tv = ref.get();
-            if (tv == null || !tv.isShown() || tv.isLayoutRequested()) continue;
-
-            float dateShiftX = calculateShiftX(tv, XposedInit.clockAlign, offsetXpx, screenWidth, sidePaddingPx);
-            if (primaryDateTv == null && !activeIcons.isEmpty()) {
-                if (XposedInit.clockAlign == 1) dateShiftX -= (totalIconsBlockWidth / 2f);
-                else if (XposedInit.clockAlign == 2) dateShiftX -= totalIconsBlockWidth;
-            }
-            applyTranslation(tv, dateShiftX, offsetYpx);
-
-            if (primaryDateTv == null) {
-                primaryDateTv = tv;
-                int[] dLoc = new int[2];
-                tv.getLocationOnScreen(dLoc);
-                dateRightX = (dLoc[0] - tv.getTranslationX()) + dateShiftX + getEffectiveTextWidth(tv);
+totalIconsBlockWidth += iv.getWidth();
+}
+}
+if (!activeIcons.isEmpty()) {
+totalIconsBlockWidth += iconSpacing * (activeIcons.size() - 1) + gapDateToIcon;
+}
+TextView primaryDateTv = null;
+float dateRightX = 0f;
+float dateCenterY = 0f;
+for (WeakReference ref : dateRefs) {
+TextView tv = ref.get();
+if (tv == null || !tv.isShown() || tv.isLayoutRequested()) continue;
+float dateShiftX = calculateShiftX(tv, XposedInit.clockAlign, offsetXpx, screenWidth, sidePaddingPx);
+if (primaryDateTv == null && !activeIcons.isEmpty()) {
+if (XposedInit.clockAlign == 1) dateShiftX -= (totalIconsBlockWidth / 2f);
+else if (XposedInit.clockAlign == 2) dateShiftX -= totalIconsBlockWidth;
+}
+applyTranslation(tv, dateShiftX, offsetYpx);
+if (primaryDateTv == null) {
+primaryDateTv = tv;
+int[] dLoc = new int[2];
+tv.getLocationOnScreen(dLoc);
+dateRightX = (dLoc[0] - tv.getTranslationX()) + dateShiftX + getEffectiveTextWidth(tv);
 dateCenterY = (dLoc[1] - tv.getTranslationY()) + offsetYpx + (tv.getHeight() / 2f);
 }
 if (XposedInit.syncDateEnabled) {
