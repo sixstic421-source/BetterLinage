@@ -56,14 +56,13 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         if (!isAndroid && !isSystemUI && !isLauncher) return;
 
-        // Плавные системные анимации в стиле iOS
         if (isAndroid || isSystemUI) {
             UiHooks.hookSmoothAnimations(lpparam);
         }
 
         if (!isSystemUI && !isLauncher) return;
 
-        XposedBridge.log("BetterLinage: Active in " + pkg);
+        XposedBridge.log("BetterLineage: Active in " + pkg);
         reloadPrefs();
 
         XposedBridge.hookAllMethods(TextView.class, "onDraw", new XC_MethodHook() {
@@ -116,7 +115,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 }
             });
 
-                      try {
+            try {
                 XposedBridge.hookAllMethods(View.class, "setTranslationX", new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
@@ -129,7 +128,6 @@ public class XposedInit implements IXposedHookLoadPackage {
                     }
                 });
             } catch (Throwable ignored) {
-            }
             }
         }
     }
