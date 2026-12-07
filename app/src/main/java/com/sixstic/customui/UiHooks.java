@@ -84,12 +84,18 @@ public class UiHooks {
                 long now = System.currentTimeMillis();
                 TextView clockTv = clockRef.get();
 
-                // Пересканируем только если часы реально пропали или раз в 1.5 сек (не дергаем при смене трека)
-                if ((clockTv == null || !clockTv.isAttachedToWindow() || !clockTv.isShown()) && (now - lastScanMs > 300L)) {
-                    lastScanMs = now;
-                    scanKeyguardAndStatusBar(root, context, density, minClockSizePx, statusBarLimitPx);
-                    clockTv = clockRef.get();
-                } else if (now - lastScanMs > 1500L) {
+                            boolean needRescan = (clockTv == null || !clockTv.isAttachedToWindow() || !clockTv.isShown());
+                if (!needRescan) {
+                    for (WeakReference<TextView> ref : dateRefs) {
+                        TextView d = ref.get();
+                        if (d == null || !d.isShown()) {
+                            needRescan = true;
+                            break;
+                        }
+                    }
+                }
+
+                if ((needRescan && now - lastScanMs > 60L) || (now - lastScanMs > 200L)) {
                     lastScanMs = now;
                     scanKeyguardAndStatusBar(root, context, density, minClockSizePx, statusBarLimitPx);
                     clockTv = clockRef.get();
