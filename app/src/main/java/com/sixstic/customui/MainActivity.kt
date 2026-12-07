@@ -225,7 +225,8 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
 
 @Composable
 fun StatusBarTab(prefs: SharedPreferences, context: Context) {
-    var ios8Style by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_SB_IOS8_STYLE, false)) }
+    // false = Modern (стандартный AOSP), true = Legacy (часы по центру, Wi-Fi слева)
+    var isLegacy by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_SB_IOS8_STYLE, false)) }
 
     Column(
         modifier = Modifier
@@ -235,17 +236,221 @@ fun StatusBarTab(prefs: SharedPreferences, context: Context) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Spacer(modifier = Modifier.height(4.dp))
+
         SettingsCard(title = "Компоновка статус-бара") {
-            SwitchPreferenceRow(
-                title = "Стиль iPhone 8 (iPhone8StatusBar)",
-                subtitle = "Переносит часы в центр, а индикатор Wi-Fi в левую часть",
-                checked = ios8Style,
-                onCheckedChange = {
-                    ios8Style = it
-                    prefs.edit().putBoolean(Prefs.KEY_SB_IOS8_STYLE, it).apply()
-                    notifySystemUI(context, prefs)
-                }
+            Text(
+                text = "Выберите стиль расположения часов и системных индикаторов",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                StatusBarLayoutCard(
+                    title = "Modern",
+                    subtitle = "Стандартный AOSP",
+                    isLegacyPreview = false,
+                    selected = !isLegacy,
+                    onClick = {
+                        isLegacy = false
+                        prefs.edit().putBoolean(Prefs.KEY_SB_IOS8_STYLE, false).apply()
+                        notifySystemUI(context, prefs)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+
+                StatusBarLayoutCard(
+                    title = "Legacy",
+                    subtitle = "Часы по центру",
+                    isLegacyPreview = true,
+                    selected = isLegacy,
+                    onClick = {
+                        isLegacy = true
+                        prefs.edit().putBoolean(Prefs.KEY_SB_IOS8_STYLE, true).apply()
+                        notifySystemUI(context, prefs)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun StatusBarLayoutCard(
+    title: String,
+    subtitle: String,
+    isLegacyPreview: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = containerColor,
+        border = androidx.compose.foundation.BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = borderColor
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Визуальный скриншот-превью верхней части экрана
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(84.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Полоска статус-бара
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest
+                    ) {
+                        if (!isLegacyPreview) {
+                            // Modern: часы слева, иконки справа
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "9:41",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Wifi,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.SignalCellularAlt,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.BatteryFull,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            // Legacy: Wi-Fi/сеть слева, часы строго по центру, батарея справа
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    modifier = Modifier.align(Alignment.CenterStart),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SignalCellularAlt,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Wifi,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+
+                                Text(
+                                    text = "9:41",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Icon(
+                                    imageVector = Icons.Rounded.BatteryFull,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(11.dp)
+                                        .align(Alignment.CenterEnd)
+                                )
+                            }
+                        }
+                    }
+
+                    // Имитация обоев / рабочего стола снизу превью
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        repeat(4) {
+                            Surface(
+                                modifier = Modifier.size(14.dp),
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            ) {}
+                        }
+                    }
+                }
+            }
+
+            // Подпись и радио-кнопка выбора
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                RadioButton(
+                    selected = selected,
+                    onClick = null,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
