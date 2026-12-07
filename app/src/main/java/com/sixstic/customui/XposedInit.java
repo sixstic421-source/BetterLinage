@@ -62,23 +62,23 @@ public class XposedInit implements IXposedHookLoadPackage {
         XposedBridge.log("BetterLinage: Active in " + pkg);
         reloadPrefs();
 
-        // Цепляемся за TextView.onAttachedToWindow (вызывается 1 раз при появлении View, а не 120 раз в секунду!)
-        XposedBridge.hookAllMethods(TextView.class, "onAttachedToWindow", new XC_MethodHook() {
+        // Срабатывает ТОЛЬКО при изменении компоновки (onLayout), 0% нагрузки в простое!
+        XposedBridge.hookAllMethods(TextView.class, "onLayout", new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof TextView)) return;
                 TextView tv = (TextView) param.thisObject;
-                ensureReceiver(tv.getContext());
+                Context ctx = tv.getContext();
+                if (ctx == null) return;
 
-                View root = tv.getRootView();
-                if (root instanceof ViewGroup) {
-                    ViewGroup rootGroup = (ViewGroup) root;
-                    if (isSystemUI) {
-                        UiHooks.attachDynamicDateSync(rootGroup);
-                        UiHooks.attachStatusBarSync(rootGroup);
-                    } else if (isLauncher) {
-                        UiHooks.attachLauncherDockSync(rootGroup);
-                    }
+                if (!receiverRegistered) {
+                    ensureReceiver(ctx);
+                }
+
+                if (isSystemUI) {
+                    UiHooks.onSystemUiTextLayout(tv);
+                } else if (isLauncher) {
+                    UiHooks.onLauncherTextLayout(tv);
                 }
             }
         });
@@ -160,11 +160,10 @@ public class XposedInit implements IXposedHookLoadPackage {
                         offsetYdp = intent.getFloatExtra("ls_offset_y", offsetYdp);
                         ios8StatusBarEnabled = intent.getBooleanExtra("sb_ios8_style", ios8StatusBarEnabled);
                         iosDockEnabled = intent.getBooleanExtra("dock_ios16", iosDockEnabled);
-                        UiHooks.forceRefreshNow();
                     } else {
                         reloadPrefs();
-                        UiHooks.forceRefreshNow();
                     }
+                    UiHooks.applyAllCachedNow();
                 }
             };
             if (Build.VERSION.SDK_INT >= 33) {
