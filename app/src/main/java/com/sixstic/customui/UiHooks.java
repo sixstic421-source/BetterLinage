@@ -28,10 +28,7 @@ public class UiHooks {
 
     public static volatile int currentClockColor = Color.TRANSPARENT;
     public static volatile Typeface currentClockFont = null;
-    public static volatile float targetClockX = 0f;
-    public static volatile float targetClockY = 0f;
 
-    // Кривая плавных анимаций в стиле iOS
     private static final Interpolator IOS_EASE_OUT = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
 
     private static volatile long lastScanMs = 0L;
@@ -43,7 +40,6 @@ public class UiHooks {
     private static volatile WeakReference<View> sbLeftRef = new WeakReference<>(null);
     private static volatile WeakReference<View> sbWifiRef = new WeakReference<>(null);
 
-    // Вызови этот метод в XposedInit.handleLoadPackage(lpparam)
     public static void hookSmoothAnimations(XC_LoadPackage.LoadPackageParam lpparam) {
         if (!"android".equals(lpparam.packageName) && !"com.android.systemui".equals(lpparam.packageName)) return;
         try {
@@ -95,20 +91,13 @@ public class UiHooks {
                 View lockView = lockRef.get();
                 if (lockView != null) applyLockState(lockView);
 
-                if (clockTv == null || !clockTv.isShown() || clockTv.getWidth() <= 0) return true;
-
-                // Ждем завершения системного layout, чтобы часы не дергались при включении экрана
-                if (clockTv.isLayoutRequested()) return true;
+                if (clockTv == null || !clockTv.isShown() || clockTv.getWidth() <= 0 || clockTv.isLayoutRequested()) return true;
 
                 int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-                float offsetXpx = XposedInit.offsetXdp * density;
-                float offsetYpx = XposedInit.offsetYdp * density;
+                float clockShiftX = calculateAlignShiftX(clockTv, XposedInit.clockAlign, screenWidth, sidePaddingPx);
 
-                float clockShiftX = calculateShiftX(clockTv, XposedInit.clockAlign, offsetXpx, screenWidth, sidePaddingPx);
-                targetClockX = clockShiftX;
-                targetClockY = offsetYpx;
                 clockTv.setTag("ios8_main_clock");
-                applyTranslation(clockTv, clockShiftX, offsetYpx);
+                applyTranslation(clockTv, clockShiftX, 0f);
 
                 int paintColor = (clockTv.getPaint() != null) ? clockTv.getPaint().getColor() : clockTv.getCurrentTextColor();
                 int liveColor = resolveLiveClockColor(context, paintColor);
@@ -117,7 +106,7 @@ public class UiHooks {
                 currentClockColor = liveColor;
                 if (liveFont != null) currentClockFont = liveFont;
 
-                syncDateAndIcons(density, screenWidth, sidePaddingPx, offsetXpx, offsetYpx, liveColor, liveFont);
+                syncDateAndIcons(density, screenWidth, sidePaddingPx, liveColor, liveFont);
                 return true;
             }
         });
@@ -166,7 +155,6 @@ public class UiHooks {
             foundClock.getLocationOnScreen(cLoc);
             float clockBaseY = cLoc[1] - foundClock.getTranslationY();
             float clockBottomY = clockBaseY + foundClock.getHeight();
-            // Ограничиваем зону поиска даты: строго не ниже 55dp от низа часов, чтобы не цеплять плеер
             float maxDateY = clockBottomY + (55f * density);
 
             for (TextView tv : visibleTexts) {
@@ -197,7 +185,7 @@ public class UiHooks {
     }
 
     private static void syncDateAndIcons(float density, int screenWidth, float sidePaddingPx,
-                                         float offsetXpx, float offsetYpx, int liveColor, Typeface liveFont) {
+                                         int liveColor, Typeface liveFont) {
         float gapDateToIcon = 8f * density;
         float iconSpacing = 5f * density;
         List<ImageView> activeIcons = new ArrayList<>();
@@ -207,30 +195,33 @@ public class UiHooks {
             ImageView iv = ref.get();
             if (iv != null && iv.isShown() && iv.getWidth() > 0) {
                 activeIcons.add(iv);
-totalIconsBlockWidth += iv.getWidth();
-}
-}
-if (!activeIcons.isEmpty()) {
-totalIconsBlockWidth += iconSpacing * (activeIcons.size() - 1) + gapDateToIcon;
-}
-TextView primaryDateTv = null;
-float dateRightX = 0f;
-float dateCenterY = 0f;
-for (WeakReference ref : dateRefs) {
-TextView tv = ref.get();
-if (tv == null || !tv.isShown() || tv.isLayoutRequested()) continue;
-float dateShiftX = calculateShiftX(tv, XposedInit.clockAlign, offsetXpx, screenWidth, sidePaddingPx);
-if (primaryDateTv == null && !activeIcons.isEmpty()) {
-if (XposedInit.clockAlign == 1) dateShiftX -= (totalIconsBlockWidth / 2f);
+                totalIconsBlockWidth += iv.getWidth();
+            }
+        }
+        if (!activeIcons.isEmpty()) {
+            totalIconsBlockWidth += iconSpacing * (activeIcons.size() - 1) + gapDateToIcon;
+        }
+
+        TextView primaryDateTv = null;
+        float dateRightX = 0f;
+        float dateCenterY = 0f;
+
+        for (WeakReference<TextView> ref : dateRefs) {
+            TextView tv = ref.get();
+            if (tv == null || !tv.isShown() || tv.isLayoutRequested()) continue;
+
+            float dateShiftX = calculateAlignShiftX(tv, XposedInit.clockAlign, screenWidth, sidePaddingPx);
+            if (primaryDateTv == null && !activeIcons.isEmpty()) {
+                if (XposedInit.clockAlign == 1) dateShiftX -= (totalIconsBlockWidth / 2f);
 else if (XposedInit.clockAlign == 2) dateShiftX -= totalIconsBlockWidth;
 }
-applyTranslation(tv, dateShiftX, offsetYpx);
+applyTranslation(tv, dateShiftX, 0f);
 if (primaryDateTv == null) {
 primaryDateTv = tv;
 int[] dLoc = new int[2];
 tv.getLocationOnScreen(dLoc);
 dateRightX = (dLoc[0] - tv.getTranslationX()) + dateShiftX + getEffectiveTextWidth(tv);
-dateCenterY = (dLoc[1] - tv.getTranslationY()) + offsetYpx + (tv.getHeight() / 2f);
+dateCenterY = (dLoc[1] - tv.getTranslationY()) + (tv.getHeight() / 2f);
 }
 if (XposedInit.syncDateEnabled) {
 if (!"ios8_synced_date".equals(tv.getTag())) {
@@ -352,7 +343,6 @@ applyTranslation(v, 0f, 0f);
 }
 }
 private static void applyTranslation(View v, float targetX, float targetY) {
-// Порог 1.5px гасит микро-дрожание при перерисовке кадров
 if (Math.abs(v.getTranslationX() - targetX) > 1.5f) v.setTranslationX(targetX);
 if (Math.abs(v.getTranslationY() - targetY) > 1.5f) v.setTranslationY(targetY);
 }
@@ -365,15 +355,14 @@ if (w > maxW) maxW = w;
 }
 return (maxW > 0f && maxW < tv.getWidth()) ? maxW : tv.getWidth();
 }
-private static float calculateShiftX(TextView tv, int align, float userOffsetX, float screenWidth, float sidePadding) {
+private static float calculateAlignShiftX(TextView tv, int align, float screenWidth, float sidePadding) {
 int[] loc = new int[2];
 tv.getLocationOnScreen(loc);
 float baseLeft = loc[0] - tv.getTranslationX();
 float effectiveWidth = getEffectiveTextWidth(tv);
-float alignShiftX = 0f;
-if (align == 1) alignShiftX = ((screenWidth - effectiveWidth) / 2f) - baseLeft;
-else if (align == 2) alignShiftX = (screenWidth - sidePadding - effectiveWidth) - baseLeft;
-return alignShiftX + userOffsetX;
+if (align == 1) return ((screenWidth - effectiveWidth) / 2f) - baseLeft;
+if (align == 2) return (screenWidth - sidePadding - effectiveWidth) - baseLeft;
+return 0f;
 }
 private static String getResName(View v) {
 int id = v.getId();
