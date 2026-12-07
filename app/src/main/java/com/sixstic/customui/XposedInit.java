@@ -446,3 +446,4 @@ collectKeyguardTextViews(vg.getChildAt(i), out);
 }
 }
 }
+}
