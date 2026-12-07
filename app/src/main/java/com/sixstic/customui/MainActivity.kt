@@ -158,7 +158,7 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
     var offsetX by remember { mutableFloatStateOf(prefs.getFloat(Prefs.KEY_LS_OFFSET_X, 0f)) }
     var offsetY by remember { mutableFloatStateOf(prefs.getFloat(Prefs.KEY_LS_OFFSET_Y, 0f)) }
 
-    fun save() {
+    fun saveAndNotify() {
         prefs.edit()
             .putBoolean(Prefs.KEY_LS_SYNC_DATE, syncDate)
             .putBoolean(Prefs.KEY_LS_HIDE_LOCK, hideLock)
@@ -166,7 +166,7 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
             .putFloat(Prefs.KEY_LS_OFFSET_X, offsetX)
             .putFloat(Prefs.KEY_LS_OFFSET_Y, offsetY)
             .apply()
-        notifySystemUI(context)
+        notifySystemUI(context, prefs)
     }
 
     Column(
@@ -178,7 +178,6 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
     ) {
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Карточка: Позиция часов и даты
         SettingsCard(title = "Позиция часов и даты") {
             Text(
                 text = "Выравнивание",
@@ -193,7 +192,7 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
                         selected = alignment == index,
                         onClick = {
                             alignment = index
-                            save()
+                            saveAndNotify()
                         },
                         shape = SegmentedButtonDefaults.itemShape(index, options.size)
                     ) {
@@ -202,7 +201,6 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
                 }
             }
 
-            // Слайдер X
             Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -219,13 +217,12 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
                     value = offsetX,
                     onValueChange = {
                         offsetX = it
-                        save()
+                        saveAndNotify()
                     },
                     valueRange = -150f..150f
                 )
             }
 
-            // Слайдер Y
             Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -242,7 +239,7 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
                     value = offsetY,
                     onValueChange = {
                         offsetY = it
-                        save()
+                        saveAndNotify()
                     },
                     valueRange = -200f..300f
                 )
@@ -253,7 +250,7 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
                     alignment = 0
                     offsetX = 0f
                     offsetY = 0f
-                    save()
+                    saveAndNotify()
                 },
                 modifier = Modifier.align(Alignment.End)
             ) {
@@ -267,15 +264,14 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
             }
         }
 
-// Карточка: Внешний вид локскрина
-SettingsCard(title = "Элементы экрана блокировки") {
+        SettingsCard(title = "Элементы экрана блокировки") {
 SwitchPreferenceRow(
 title = "Синхронизация даты (SyncLockscreenDate)",
 subtitle = "Подгонять шрифт, толщину и цвет даты под главные часы",
 checked = syncDate,
 onCheckedChange = {
 syncDate = it
-save()
+saveAndNotify()
 }
 )
 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -285,7 +281,7 @@ subtitle = "Убирает нижний значок замка без смещ�
 checked = hideLock,
 onCheckedChange = {
 hideLock = it
-save()
+saveAndNotify()
 }
 )
 }
@@ -311,7 +307,7 @@ checked = ios8Style,
 onCheckedChange = {
 ios8Style = it
 prefs.edit().putBoolean(Prefs.KEY_SB_IOS8_STYLE, it).apply()
-notifySystemUI(context)
+notifySystemUI(context, prefs)
 }
 )
 }
@@ -336,11 +332,10 @@ checked = iosDock,
 onCheckedChange = {
 iosDock = it
 prefs.edit().putBoolean(Prefs.KEY_DOCK_IOS16, it).apply()
-notifySystemUI(context)
+notifySystemUI(context, prefs)
 }
 )
 }
-// Карточка для будущего плеера
 ElevatedCard(
 modifier = Modifier.fillMaxWidth(),
 shape = RoundedCornerShape(24.dp),
@@ -449,9 +444,16 @@ context.getSharedPreferences(Prefs.PREFS_NAME, Context.MODE_WORLD_READABLE)
 context.getSharedPreferences(Prefs.PREFS_NAME, Context.MODE_PRIVATE)
 }
 }
-fun notifySystemUI(context: Context) {
+fun notifySystemUI(context: Context, prefs: SharedPreferences) {
 val intent = Intent(Prefs.ACTION_SETTINGS_CHANGED).apply {
 setPackage("com.android.systemui")
+putExtra(Prefs.KEY_LS_SYNC_DATE, prefs.getBoolean(Prefs.KEY_LS_SYNC_DATE, true))
+putExtra(Prefs.KEY_LS_HIDE_LOCK, prefs.getBoolean(Prefs.KEY_LS_HIDE_LOCK, false))
+putExtra(Prefs.KEY_LS_CLOCK_ALIGN, prefs.getInt(Prefs.KEY_LS_CLOCK_ALIGN, 0))
+putExtra(Prefs.KEY_LS_OFFSET_X, prefs.getFloat(Prefs.KEY_LS_OFFSET_X, 0f))
+putExtra(Prefs.KEY_LS_OFFSET_Y, prefs.getFloat(Prefs.KEY_LS_OFFSET_Y, 0f))
+putExtra(Prefs.KEY_SB_IOS8_STYLE, prefs.getBoolean(Prefs.KEY_SB_IOS8_STYLE, false))
+putExtra(Prefs.KEY_DOCK_IOS16, prefs.getBoolean(Prefs.KEY_DOCK_IOS16, false))
 }
 context.sendBroadcast(intent)
 }
