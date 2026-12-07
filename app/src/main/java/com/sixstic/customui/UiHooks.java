@@ -63,6 +63,15 @@ public class UiHooks {
         } catch (Throwable ignored) {}
     }
 
+    public static Typeface resolveDateTypeface(Typeface baseFont) {
+    if (baseFont == null) return null;
+    int weight = XposedInit.dateFontWeight;
+    if (weight >= 100 && weight <= 900 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        return Typeface.create(baseFont, weight, baseFont.isItalic());
+    }
+    return baseFont;
+}
+
     public static void forceRefreshNow() {
         lastScanMs = 0L;
     }
@@ -92,8 +101,7 @@ public class UiHooks {
                 tv.setTag("ios8_synced_date");
                 tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
                 tv.setTextColor(currentClockColor);
-                Typeface targetFont = resolveDateTypeface(currentClockFont);
-                if (targetFont != null) tv.setTypeface(targetFont);
+                if (currentClockFont != null) tv.setTypeface(currentClockFont);
                 // Запускаем немедленный пересчёт позиции строки в этом же кадре
                 lastScanMs = 0L;
             }
@@ -256,94 +264,103 @@ public class UiHooks {
         }
     }
 
-    private static void syncDateAndIcons(float density, int screenWidth, float sidePaddingPx,
-                                         int liveColor, Typeface liveFont) {
-        // Собираем все активные TextView и ImageView в области даты/трека
-        List<View> rowElements = new ArrayList<>();
-        for (WeakReference<TextView> ref : dateRefs) {
-            TextView tv = ref.get();
-            if (tv != null && tv.isShown() && tv.getWidth() > 0) {
-                rowElements.add(tv);
-                if (XposedInit.syncDateEnabled) {
-                    if (!"ios8_synced_date".equals(tv.getTag())) {
-                        tv.setTag("ios8_synced_date");
-                        tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
-                    }
-                    if (tv.getCurrentTextColor() != liveColor) tv.setTextColor(liveColor);
-                    if (tv.getPaint() != null && tv.getPaint().getColor() != liveColor) tv.getPaint().setColor(liveColor);
-                    if (liveFont != null && tv.getTypeface() != liveFont) tv.setTypeface(liveFont);
-                    if (tv.getAlpha() < 0.95f && tv.getAlpha() > 0.2f) tv.setAlpha(1.0f);
-                } else if ("ios8_synced_date".equals(tv.getTag())) {
-                    tv.setTag(null);
-                }
-            }
-        }
+ private static void syncDateAndIcons(float density, int screenWidth, float sidePaddingPx,
+                                      int liveColor, Typeface liveFont) {
+     // 1. Скрываем все лишние иконки в области даты (будильник, "Не беспокоить" и т.д.)
+     for (WeakReference<ImageView> ref : dateIconRefs) {
+         ImageView iv = ref.get();
+         if (iv != null && iv.getVisibility() != View.GONE) {
+             iv.setTag("ios8_hidden_date_icon");
+             iv.setVisibility(View.GONE);
+         }
+     }
 
-        for (WeakReference<ImageView> ref : dateIconRefs) {
-            ImageView iv = ref.get();
-            if (iv != null && iv.isShown() && iv.getWidth() > 0) {
-                rowElements.add(iv);
-                if (XposedInit.syncDateEnabled) {
-                    iv.setTag("ios8_synced_icon");
-                    iv.setColorFilter(liveColor, PorterDuff.Mode.SRC_IN);
-                    if (iv.getAlpha() < 0.95f && iv.getAlpha() > 0.2f) iv.setAlpha(1.0f);
-                } else if ("ios8_synced_icon".equals(iv.getTag())) {
-                    iv.setTag(null);
-                    iv.clearColorFilter();
-                }
-            }
-        }
+     // 2. Собираем текстовые элементы под часами
+     List<TextView> activeTexts = new ArrayList<>();
+     for (WeakReference<TextView> ref : dateRefs) {
+         TextView tv = ref.get();
+         if (tv != null && tv.getWidth() > 0) {
+             activeTexts.add(tv);
+         }
+     }
+     if (activeTexts.isEmpty()) return;
 
-        if (rowElements.isEmpty()) return;
+     List<TextView> processed = new ArrayList<>();
+     for (TextView anchor : activeTexts) {
+         if (processed.contains(anchor)) continue;
 
-        // Группируем элементы по строкам (по координате Y) и выравниваем каждую строку как единый блок
-        List<View> processed = new ArrayList<>();
-        for (View anchor : rowElements) {
-            if (processed.contains(anchor)) continue;
+         int[] aLoc = new int[2];
+         anchor.getLocationOnScreen(aLoc);
+         float anchorY = (aLoc[1] - anchor.getTranslationY()) + (anchor.getHeight() / 2f);
 
-            int[] aLoc = new int[2];
-            anchor.getLocationOnScreen(aLoc);
-            float anchorY = (aLoc[1] - anchor.getTranslationY()) + (anchor.getHeight() / 2f);
+         List<TextView> sameRow = new ArrayList<>();
+         for (TextView item : activeTexts) {
+             int[] loc = new int[2];
+             item.getLocationOnScreen(loc);
+             float itemY = (loc[1] - item.getTranslationY()) + (item.getHeight() / 2f);
+             if (Math.abs(itemY - anchorY) <= 14f * density) {
+                 sameRow.add(item);
+                 processed.add(item);
+             }
+         }
 
-            float minLeft = Float.MAX_VALUE;
-            float maxRight = Float.MIN_VALUE;
-            List<View> sameRow = new ArrayList<>();
+         if (sameRow.isEmpty()) continue;
 
-            for (View item : rowElements) {
-                int[] loc = new int[2];
-                item.getLocationOnScreen(loc);
-                float itemY = (loc[1] - item.getTranslationY()) + (item.getHeight() / 2f);
-                if (Math.abs(itemY - anchorY) <= 14f * density) {
-                    sameRow.add(item);
-                    processed.add(item);
-                    float baseLeft = loc[0] - item.getTranslationX();
-                    float itemWidth = (item instanceof TextView) ? getEffectiveTextWidth((TextView) item) : item.getWidth();
-                    if (baseLeft < minLeft) minLeft = baseLeft;
-                    if (baseLeft + itemWidth > maxRight) maxRight = baseLeft + itemWidth;
-                }
-            }
+         TextView primaryTv = sameRow.get(0);
+         float minBaseLeft = Float.MAX_VALUE;
+         for (TextView tv : sameRow) {
+             int[] loc = new int[2];
+             tv.getLocationOnScreen(loc);
+             float bLeft = loc[0] - tv.getTranslationX();
+             if (bLeft < minBaseLeft) {
+                 minBaseLeft = bLeft;
+                 primaryTv = tv;
+             }
+         }
 
-            if (sameRow.isEmpty() || minLeft == Float.MAX_VALUE) continue;
+         for (TextView tv : sameRow) {
+             if (tv != primaryTv) {
+                 if (tv.getVisibility() != View.GONE) {
+                     tv.setTag("ios8_hidden_alarm_text");
+                     tv.setVisibility(View.GONE);
+                 }
+                 continue;
+             }
 
-            float totalRowWidth = maxRight - minLeft;
-            float targetRowLeft;
-            if (XposedInit.clockAlign == 1) {
-                targetRowLeft = (screenWidth - totalRowWidth) / 2f;
-            } else if (XposedInit.clockAlign == 2) {
-                targetRowLeft = screenWidth - sidePaddingPx - totalRowWidth;
-            } else {
-                targetRowLeft = sidePaddingPx;
-            }
+             if (tv.getVisibility() != View.VISIBLE) {
+                 tv.setVisibility(View.VISIBLE);
+             }
 
-            float deltaX = targetRowLeft - minLeft;
-            for (View item : sameRow) {
-                if (item instanceof TextView) {
-                    targetDateX = deltaX;
-                }
-                applyTranslationX(item, deltaX);
-            }
-        }
-    }
+             float textWidth = getEffectiveTextWidth(tv);
+             float targetLeft;
+             if (XposedInit.clockAlign == 1) {
+                 targetLeft = (screenWidth - textWidth) / 2f;
+             } else if (XposedInit.clockAlign == 2) {
+                 targetLeft = screenWidth - sidePaddingPx - textWidth;
+             } else {
+                 targetLeft = sidePaddingPx;
+             }
+
+             float deltaX = targetLeft - minBaseLeft;
+             targetDateX = deltaX;
+             applyTranslationX(tv, deltaX);
+
+             if (XposedInit.syncDateEnabled) {
+                 if (!"ios8_synced_date".equals(tv.getTag())) {
+                     tv.setTag("ios8_synced_date");
+                     tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
+                 }
+                 if (tv.getCurrentTextColor() != liveColor) tv.setTextColor(liveColor);
+                 if (tv.getPaint() != null && tv.getPaint().getColor() != liveColor) tv.getPaint().setColor(liveColor);
+                 Typeface targetFont = resolveDateTypeface(liveFont);
+                 if (targetFont != null && tv.getTypeface() != targetFont) tv.setTypeface(targetFont);
+                 if (tv.getAlpha() < 0.95f && tv.getAlpha() > 0.2f) tv.setAlpha(1.0f);
+             } else if ("ios8_synced_date".equals(tv.getTag())) {
+                 tv.setTag(null);
+             }
+         }
+     }
+ }
 
     private static float calculateAlignShiftX(TextView tv, int align, float screenWidth, float sidePadding) {
         // Не пересчитываем позицию, пока View находится в процессе системной анимации перестроения
