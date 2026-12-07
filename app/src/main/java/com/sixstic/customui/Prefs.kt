@@ -6,6 +6,7 @@ object Prefs {
 
     // 1. Lockscreen
     const val KEY_LS_SYNC_DATE = "ls_sync_date"
+    const val KEY_LS_DATE_WEIGHT = "ls_date_weight"
     const val KEY_LS_HIDE_LOCK = "ls_hide_lock"
     const val KEY_LS_CLOCK_ALIGN = "ls_clock_align" // 0 - Left, 1 - Center, 2 - Right
 
