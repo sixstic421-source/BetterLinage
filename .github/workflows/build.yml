@@ -25,18 +25,46 @@ jobs:
           mkdir -p app/src/main/assets
           mkdir -p app/libs/de/robv/android/xposed/callbacks
 
-          echo "com.sixstic.customui.LockscreenHook" > app/src/main/assets/xposed_init
+          echo "com.sixstic.customui.XposedInit" > app/src/main/assets/xposed_init
 
           cat << 'EOF' > app/src/main/res/values/arrays.xml
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <string-array name="xposed_scope">
                   <item>com.android.systemui</item>
+                  <item>org.lineageos.trebuchet</item>
+                  <item>com.android.launcher3</item>
               </string-array>
           </resources>
           EOF
 
-          echo "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPG1hbmlmZXN0IHhtbG5zOmFuZHJvaWQ9Imh0dHA6Ly9zY2hlbWFzLmFuZHJvaWQuY29tL2Fway9yZXMvYW5kcm9pZCI+CiAgICA8YXBwbGljYXRpb24KICAgICAgICBhbmRyb2lkOmFsbG93QmFja3VwPSJ0cnVlIgogICAgICAgIGFuZHJvaWQ6bGFiZWw9IkJldHRlckxpbmFnZSIKICAgICAgICBhbmRyb2lkOnN1cHBvcnRzUnRsPSJ0cnVlIgogICAgICAgIGFuZHJvaWQ6dGhlbWU9IkBhbmRyb2lkOnN0eWxlL1RoZW1lLk1hdGVyaWFsLk5vQWN0aW9uQmFyIj4KICAgICAgICA8bWV0YS1kYXRhIGFuZHJvaWQ6bmFtZT0ieHBvc2VkbW9kdWxlIiBhbmRyb2lkOnZhbHVlPSJ0cnVlIiAvPgogICAgICAgIDxtZXRhLWRhdGEgYW5kcm9pZDpuYW1lPSJ4cG9zZWRkZXNjcmlwdGlvbiIgYW5kcm9pZDp2YWx1ZT0iTW9kdWxhciBMaW5lYWdlT1MgQ3VzdG9taXphdGlvbiIgLz4KICAgICAgICA8bWV0YS1kYXRhIGFuZHJvaWQ6bmFtZT0ieHBvc2VkbWludmVyc2lvbiIgYW5kcm9pZDp2YWx1ZT0iOTMiIC8+CiAgICAgICAgPG1ldGEtZGF0YSBhbmRyb2lkOm5hbWU9Inhwb3NlZHNoYXJlZHByZWZzIiBhbmRyb2lkOnZhbHVlPSJ0cnVlIiAvPgogICAgICAgIDxtZXRhLWRhdGEgYW5kcm9pZDpuYW1lPSJ4cG9zZWRzY29wZSIgYW5kcm9pZDpyZXNvdXJjZT0iQGFycmF5L3hwb3NlZF9zY29wZSIgLz4KICAgICAgICA8YWN0aXZpdHkgYW5kcm9pZDpuYW1lPSIuTWFpbkFjdGl2aXR5IiBhbmRyb2lkOmV4cG9ydGVkPSJ0cnVlIj4KICAgICAgICAgICAgPGludGVudC1maWx0ZXI+CiAgICAgICAgICAgICAgICA8YWN0aW9uIGFuZHJvaWQ6bmFtZT0iYW5kcm9pZC5pbnRlbnQuYWN0aW9uLk1BSU4iIC8+CiAgICAgICAgICAgICAgICA8Y2F0ZWdvcnkgYW5kcm9pZDpuYW1lPSJhbmRyb2lkLmludGVudC5jYXRlZ29yeS5MQVVOQ0hFUiIgLz4KICAgICAgICAgICAgPC9pbnRlbnQtZmlsdGVyPgogICAgICAgIDwvYWN0aXZpdHk+CiAgICA8L2FwcGxpY2F0aW9uPgo8L21hbmlmZXN0Pgo=" | base64 -d > app/src/main/AndroidManifest.xml
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://android.com">
+              <application
+                  android:allowBackup="true"
+                  android:label="BetterLinage"
+                  android:supportsRtl="true"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <meta-data android:name="xposedmodule" android:value="true" />
+                  <meta-data android:name="xposeddescription" android:value="Modular LineageOS Customization" />
+                  <meta-data android:name="xposedminversion" android:value="93" />
+                  <meta-data android:name="xposedsharedprefs" android:value="true" />
+                  <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <receiver android:name=".SettingsSyncReceiver" android:exported="true">
+                      <intent-filter>
+                          <action android:name="com.sixstic.customui.REQUEST_SETTINGS" />
+                      </intent-filter>
+                  </receiver>
+              </application>
+          </manifest>
+          EOF
 
           cat << 'EOF' > app/libs/de/robv/android/xposed/IXposedHookLoadPackage.java
           package de.robv.android.xposed;
