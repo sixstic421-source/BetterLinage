@@ -142,7 +142,7 @@ public class UiHooks {
         return false;
     }
 
-    private static void scanKeyguardAndStatusBar(ViewGroup root, Context context, float density, float minClockSizePx, float statusBarLimitPx) {
+       private static void scanKeyguardAndStatusBar(ViewGroup root, Context context, float density, float minClockSizePx, float statusBarLimitPx) {
         float bottomLimitPx = context.getResources().getDisplayMetrics().heightPixels * 0.65f;
         View foundLock = findLockIconInRoot(root, context);
         lockRef = new WeakReference<>(foundLock);
@@ -176,50 +176,42 @@ public class UiHooks {
             }
         }
 
-        clockRef = new WeakReference<>(foundClock);
-        dateRefs.clear();
-        dateIconRefs.clear();
-
         if (foundClock != null) {
+            clockRef = new WeakReference<>(foundClock);
             int[] cLoc = new int[2];
             foundClock.getLocationOnScreen(cLoc);
             float clockBaseY = cLoc[1] - foundClock.getTranslationY();
             float clockBottomY = clockBaseY + foundClock.getHeight();
-            float maxDateY = clockBottomY + (44f * density);
+            float maxDateY = clockBottomY + (55f * density);
 
+            List<WeakReference<TextView>> newDates = new ArrayList<>();
             for (TextView tv : visibleTexts) {
                 if (tv == foundClock || tv.getTextSize() >= foundClock.getTextSize()) continue;
                 int[] loc = new int[2];
                 tv.getLocationOnScreen(loc);
                 float baseTopY = loc[1] - tv.getTranslationY();
-                // Строго проверяем, что это именно дата, а не название трека на AOD
-                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 20f * density) && baseTopY <= maxDateY
-                        && looksLikeDateText(tv)) {
-                    dateRefs.add(new WeakReference<>(tv));
+                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 25f * density) && baseTopY <= maxDateY) {
+                    newDates.add(new WeakReference<>(tv));
                 }
             }
+            if (!newDates.isEmpty()) {
+                dateRefs.clear();
+                dateRefs.addAll(newDates);
+            }
 
-            // Иконки (будильник/погода) ищем только в той же строке, где находится найденная дата
-            if (!dateRefs.isEmpty() && dateRefs.get(0).get() != null) {
-                TextView mainDate = dateRefs.get(0).get();
-                int[] dLoc = new int[2];
-                mainDate.getLocationOnScreen(dLoc);
-                float dateTopY = dLoc[1] - mainDate.getTranslationY();
-                float dateBottomY = dateTopY + mainDate.getHeight();
-
-                for (ImageView iv : visibleIcons) {
-                    String resName = getResName(iv);
-                    if (resName.contains("udfps") || resName.contains("fingerprint") || resName.contains("carrier")
-                            || resName.contains("media") || resName.contains("album") || resName.contains("play")
-                            || resName.contains("pause") || resName.contains("next") || resName.contains("prev")) continue;
-                    int[] loc = new int[2];
-                    iv.getLocationOnScreen(loc);
-                    float iconCenterY = (loc[1] - iv.getTranslationY()) + (iv.getHeight() / 2f);
-                    if (iconCenterY >= (dateTopY - 6f * density) && iconCenterY <= (dateBottomY + 6f * density)
-                            && iv.getWidth() > 0 && iv.getWidth() < (30f * density)
-                            && iv.getHeight() > 0 && iv.getHeight() < (30f * density)) {
-                        dateIconRefs.add(new WeakReference<>(iv));
-                    }
+            dateIconRefs.clear();
+            for (ImageView iv : visibleIcons) {
+                String resName = getResName(iv);
+                if (resName.contains("udfps") || resName.contains("fingerprint") || resName.contains("carrier")
+                        || resName.contains("media") || resName.contains("album") || resName.contains("play")
+                        || resName.contains("pause") || resName.contains("next") || resName.contains("prev")) continue;
+                int[] loc = new int[2];
+                iv.getLocationOnScreen(loc);
+                float baseTopY = loc[1] - iv.getTranslationY();
+                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 25f * density) && baseTopY <= maxDateY
+                        && iv.getWidth() > 0 && iv.getWidth() < (32f * density)
+                        && iv.getHeight() > 0 && iv.getHeight() < (32f * density)) {
+                    dateIconRefs.add(new WeakReference<>(iv));
                 }
             }
         }
