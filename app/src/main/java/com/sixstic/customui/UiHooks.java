@@ -19,6 +19,8 @@ public class UiHooks {
 
     public static volatile int currentClockColor = Color.TRANSPARENT;
     public static volatile Typeface currentClockFont = null;
+    public static volatile float targetClockX = 0f;
+    public static volatile float targetClockY = 0f;
 
     public static void attachDynamicDateSync(final ViewGroup root) {
         if ("syncdate_attached".equals(root.getTag())) return;
@@ -26,8 +28,8 @@ public class UiHooks {
         final Context context = root.getContext();
 
         final float density = context.getResources().getDisplayMetrics().density;
-        final float largeThresholdPx = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_SP, 32f, context.getResources().getDisplayMetrics());
+        final float minClockSizePx = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, 22f, context.getResources().getDisplayMetrics());
         final float statusBarLimitPx = TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, 42f, context.getResources().getDisplayMetrics());
         final float sidePaddingPx = TypedValue.applyDimension(
@@ -49,7 +51,15 @@ public class UiHooks {
                 float maxTextSize = 0f;
 
                 for (TextView tv : visibleTexts) {
-                    if (tv.getTextSize() > largeThresholdPx && tv.getTextSize() > maxTextSize) {
+                    int[] loc = new int[2];
+                    tv.getLocationOnScreen(loc);
+                    float topY = loc[1] - tv.getTranslationY();
+                    if (topY <= statusBarLimitPx || topY >= bottomLimitPx) continue;
+
+                    String resName = getResName(tv);
+                    boolean isClockId = resName.contains("clock") && !resName.contains("status");
+
+                    if ((tv.getTextSize() >= minClockSizePx || isClockId) && tv.getTextSize() > maxTextSize) {
                         maxTextSize = tv.getTextSize();
                         clockTv = tv;
                     }
@@ -61,6 +71,11 @@ public class UiHooks {
                 float offsetYpx = XposedInit.offsetYdp * density;
 
                 float clockShiftX = calculateShiftX(clockTv, XposedInit.clockAlign, offsetXpx, screenWidth, sidePaddingPx);
+                targetClockX = clockShiftX;
+                targetClockY = offsetYpx;
+                if (!"ios8_main_clock".equals(clockTv.getTag())) {
+                    clockTv.setTag("ios8_main_clock");
+                }
                 applyTranslation(clockTv, clockShiftX, offsetYpx);
 
                 int paintColor = (clockTv.getPaint() != null) ? clockTv.getPaint().getColor() : clockTv.getCurrentTextColor();
@@ -74,7 +89,7 @@ public class UiHooks {
 
                 for (TextView tv : visibleTexts) {
                     if (tv == clockTv) continue;
-                    if (tv.getTextSize() >= largeThresholdPx) continue;
+                    if (tv.getTextSize() >= clockTv.getTextSize()) continue;
 
                     int[] loc = new int[2];
                     tv.getLocationOnScreen(loc);
@@ -110,7 +125,6 @@ public class UiHooks {
             }
         });
     }
-
     public static void attachStatusBarSync(final ViewGroup statusBarRoot) {
         if ("ios8_sb_attached".equals(statusBarRoot.getTag())) return;
         statusBarRoot.setTag("ios8_sb_attached");
@@ -258,6 +272,16 @@ public class UiHooks {
         }
 
         return alignShiftX + userOffsetX;
+    }
+
+    private static String getResName(View v) {
+        int id = v.getId();
+        if (id == View.NO_ID || id <= 0) return "";
+        try {
+            return v.getResources().getResourceEntryName(id);
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     private static View findViewByResName(View root, String resName) {
