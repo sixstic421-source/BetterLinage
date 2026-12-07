@@ -56,7 +56,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         if (!isAndroid && !isSystemUI && !isLauncher) return;
 
-        // Подключаем плавные системные анимации (в android и systemui)
+        // Плавные системные анимации в стиле iOS
         if (isAndroid || isSystemUI) {
             UiHooks.hookSmoothAnimations(lpparam);
         }
@@ -115,6 +115,24 @@ public class XposedInit implements IXposedHookLoadPackage {
                     }
                 }
             });
+
+            // Блокируем попытки SystemUI сбросить позицию часов и даты при смене трека или анимациях
+            try {
+                XposedBridge.hookAllMethods(View.class, "setTranslationX", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (param.thisObject instanceof View && param.args.length == 1 && param.args[0] instanceof Float) {
+                            Object tag = ((View) param.thisObject).getTag();
+                            if ("ios8_main_clock".equals(tag)) {
+                                param.args[0] = UiHooks.targetClockX;
+                            } else if ("ios8_synced_date".equals(tag)) {
+                                param.args[0] = UiHooks.targetDateX;
+                            }
+                        }
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
         }
     }
 
