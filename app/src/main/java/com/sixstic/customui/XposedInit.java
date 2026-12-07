@@ -62,23 +62,24 @@ public class XposedInit implements IXposedHookLoadPackage {
         XposedBridge.log("BetterLinage: Active in " + pkg);
         reloadPrefs();
 
-        // Срабатывает ТОЛЬКО при изменении компоновки (onLayout), 0% нагрузки в простое!
-        XposedBridge.hookAllMethods(TextView.class, "onLayout", new XC_MethodHook() {
+        // TextView.onDraw разрешён в ART Android 17; внутри стоит мгновенная проверка тега без нагрузки
+        XposedBridge.hookAllMethods(TextView.class, "onDraw", new XC_MethodHook() {
             @Override
-            protected void afterHookedMethod(MethodHookParam param) {
+            protected void beforeHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof TextView)) return;
                 TextView tv = (TextView) param.thisObject;
-                Context ctx = tv.getContext();
-                if (ctx == null) return;
-
                 if (!receiverRegistered) {
-                    ensureReceiver(ctx);
+                    ensureReceiver(tv.getContext());
                 }
 
-                if (isSystemUI) {
-                    UiHooks.onSystemUiTextLayout(tv);
-                } else if (isLauncher) {
-                    UiHooks.onLauncherTextLayout(tv);
+                View root = tv.getRootView();
+                if (root instanceof ViewGroup && !"bl_attached".equals(root.getTag())) {
+                    ViewGroup rootGroup = (ViewGroup) root;
+                    if (isSystemUI) {
+                        UiHooks.attachOptimizedSystemUi(rootGroup);
+                    } else if (isLauncher) {
+                        UiHooks.attachLauncherDockSync(rootGroup);
+                    }
                 }
             }
         });
@@ -163,7 +164,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                     } else {
                         reloadPrefs();
                     }
-                    UiHooks.applyAllCachedNow();
+                    UiHooks.forceRefreshNow();
                 }
             };
             if (Build.VERSION.SDK_INT >= 33) {
