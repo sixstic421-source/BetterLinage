@@ -249,10 +249,7 @@ public class UiHooks {
                 }
 
                         return true;
-                                }
-    });
-}
-
+                    });
 
     private static void positionAndTintDateIcons(List<ImageView> activeIcons,
                                                  float dateRightX, float dateCenterY,
