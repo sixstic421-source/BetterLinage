@@ -62,9 +62,10 @@ public class XposedInit implements IXposedHookLoadPackage {
         XposedBridge.log("BetterLinage: Active in " + pkg);
         reloadPrefs();
 
-        XposedBridge.hookAllMethods(TextView.class, "onDraw", new XC_MethodHook() {
+        // Цепляемся за TextView.onAttachedToWindow (вызывается 1 раз при появлении View, а не 120 раз в секунду!)
+        XposedBridge.hookAllMethods(TextView.class, "onAttachedToWindow", new XC_MethodHook() {
             @Override
-            protected void beforeHookedMethod(MethodHookParam param) {
+            protected void afterHookedMethod(MethodHookParam param) {
                 if (!(param.thisObject instanceof TextView)) return;
                 TextView tv = (TextView) param.thisObject;
                 ensureReceiver(tv.getContext());
@@ -159,8 +160,10 @@ public class XposedInit implements IXposedHookLoadPackage {
                         offsetYdp = intent.getFloatExtra("ls_offset_y", offsetYdp);
                         ios8StatusBarEnabled = intent.getBooleanExtra("sb_ios8_style", ios8StatusBarEnabled);
                         iosDockEnabled = intent.getBooleanExtra("dock_ios16", iosDockEnabled);
+                        UiHooks.forceRefreshNow();
                     } else {
                         reloadPrefs();
+                        UiHooks.forceRefreshNow();
                     }
                 }
             };
