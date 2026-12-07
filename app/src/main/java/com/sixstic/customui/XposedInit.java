@@ -14,7 +14,6 @@ import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 public class XposedInit implements IXposedHookLoadPackage {
@@ -53,121 +52,91 @@ public class XposedInit implements IXposedHookLoadPackage {
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
         final String pkg = lpparam.packageName;
-
-        if ("com.android.systemui".equals(pkg)) {
-            XposedBridge.log("BetterLinage: Active in SystemUI");
-            reloadPrefs();
-            hookSystemUI(lpparam.classLoader);
-        } else if ("com.android.launcher3".equals(pkg)
+        final boolean isSystemUI = "com.android.systemui".equals(pkg);
+        final boolean isLauncher = "com.android.launcher3".equals(pkg)
                 || "com.google.android.apps.nexuslauncher".equals(pkg)
-                || "org.lineageos.trebuchet".equals(pkg)) {
-            XposedBridge.log("BetterLinage: Active in Launcher (" + pkg + ")");
-            reloadPrefs();
-            hookLauncher(lpparam.classLoader);
-        }
-    }
+                || "org.lineageos.trebuchet".equals(pkg);
 
-    private void hookSystemUI(ClassLoader classLoader) {
-        XposedBridge.hookAllMethods(TextView.class, "setTextColor", new XC_MethodHook() {
+        if (!isSystemUI && !isLauncher) return;
+
+        XposedBridge.log("BetterLinage: Active in " + pkg);
+        reloadPrefs();
+
+        XposedBridge.hookAllMethods(TextView.class, "onDraw", new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
-                if (param.thisObject instanceof TextView) {
-                    TextView tv = (TextView) param.thisObject;
-                    if (syncDateEnabled && "ios8_synced_date".equals(tv.getTag()) && UiHooks.currentClockColor != Color.TRANSPARENT) {
-                        if (param.args.length == 1 && param.args[0] instanceof Integer) {
-                            param.args[0] = UiHooks.currentClockColor;
-                        }
+                if (!(param.thisObject instanceof TextView)) return;
+                TextView tv = (TextView) param.thisObject;
+                ensureReceiver(tv.getContext());
+
+                View root = tv.getRootView();
+                if (root instanceof ViewGroup) {
+                    ViewGroup rootGroup = (ViewGroup) root;
+                    if (isSystemUI) {
+                        UiHooks.attachDynamicDateSync(rootGroup);
+                        UiHooks.attachStatusBarSync(rootGroup);
+                    } else if (isLauncher) {
+                        UiHooks.attachLauncherDockSync(rootGroup);
                     }
                 }
             }
         });
 
-        XposedBridge.hookAllMethods(TextView.class, "setTypeface", new XC_MethodHook() {
-            @Override
-            protected void beforeHookedMethod(MethodHookParam param) {
-                if (param.thisObject instanceof TextView) {
-                    TextView tv = (TextView) param.thisObject;
-                    if (syncDateEnabled && "ios8_synced_date".equals(tv.getTag()) && UiHooks.currentClockFont != null) {
-                        if (param.args.length >= 1) {
-                            param.args[0] = UiHooks.currentClockFont;
-                        }
-                    }
-                }
-            }
-        });
-
-        XposedBridge.hookAllMethods(View.class, "setVisibility", new XC_MethodHook() {
-            @Override
-            protected void beforeHookedMethod(MethodHookParam param) {
-                if (param.thisObject instanceof View) {
-                    View v = (View) param.thisObject;
-                    if (hideLockEnabled && "ios8_hidden_lock".equals(v.getTag()) && ((Integer) param.args[0]) == View.VISIBLE) {
-                        param.args[0] = View.INVISIBLE;
-                    }
-                }
-            }
-        });
-
-        String[] rootClasses = {
-                "com.android.systemui.keyguard.ui.view.KeyguardRootView",
-                "com.android.systemui.shade.NotificationShadeWindowView"
-        };
-
-        for (String clsName : rootClasses) {
-            try {
-                Class<?> clazz = XposedHelpers.findClass(clsName, classLoader);
-                XposedBridge.hookAllMethods(clazz, "onAttachedToWindow", new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof ViewGroup) {
-                            ViewGroup vg = (ViewGroup) param.thisObject;
-                            ensureReceiver(vg.getContext());
-                            UiHooks.attachDynamicDateSync(vg);
-                        }
-                    }
-                });
-                XposedBridge.log("BetterLinage: Hooked " + clsName);
-            } catch (Throwable ignored) {
-            }
-        }
-
-        String[] statusBarClasses = {
-                "com.android.systemui.statusbar.phone.PhoneStatusBarView",
-                "com.android.systemui.statusbar.window.StatusBarWindowView"
-        };
-
-        for (String clsName : statusBarClasses) {
-            try {
-                Class<?> clazz = XposedHelpers.findClass(clsName, classLoader);
-                XposedBridge.hookAllMethods(clazz, "onAttachedToWindow", new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof ViewGroup) {
-                            ViewGroup vg = (ViewGroup) param.thisObject;
-                            ensureReceiver(vg.getContext());
-                            UiHooks.attachStatusBarSync(vg);
-                        }
-                    }
-                });
-            } catch (Throwable ignored) {
-            }
-        }
-    }
-
-    private void hookLauncher(ClassLoader classLoader) {
-        try {
-            Class<?> clazz = XposedHelpers.findClass("com.android.launcher3.Hotseat", classLoader);
-            XposedBridge.hookAllMethods(clazz, "onAttachedToWindow", new XC_MethodHook() {
+        if (isSystemUI) {
+            XposedBridge.hookAllMethods(TextView.class, "setTextColor", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    if (param.thisObject instanceof ViewGroup) {
-                        ViewGroup hotseat = (ViewGroup) param.thisObject;
-                        ensureReceiver(hotseat.getContext());
-                        UiHooks.attachLauncherDockSync(hotseat);
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof TextView) {
+                        TextView tv = (TextView) param.thisObject;
+                        if (syncDateEnabled && "ios8_synced_date".equals(tv.getTag()) && UiHooks.currentClockColor != Color.TRANSPARENT) {
+                            if (param.args.length == 1 && param.args[0] instanceof Integer) {
+                                param.args[0] = UiHooks.currentClockColor;
+                            }
+                        }
                     }
                 }
             });
-        } catch (Throwable ignored) {
+
+            XposedBridge.hookAllMethods(TextView.class, "setTypeface", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof TextView) {
+                        TextView tv = (TextView) param.thisObject;
+                        if (syncDateEnabled && "ios8_synced_date".equals(tv.getTag()) && UiHooks.currentClockFont != null) {
+                            if (param.args.length >= 1) {
+                                param.args[0] = UiHooks.currentClockFont;
+                            }
+                        }
+                    }
+                }
+            });
+
+            try {
+                XposedBridge.hookAllMethods(View.class, "setTranslationX", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (param.thisObject instanceof View) {
+                            View v = (View) param.thisObject;
+                            if ("ios8_main_clock".equals(v.getTag()) && param.args.length == 1 && param.args[0] instanceof Float) {
+                                param.args[0] = UiHooks.targetClockX;
+                            }
+                        }
+                    }
+                });
+
+                XposedBridge.hookAllMethods(View.class, "setTranslationY", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (param.thisObject instanceof View) {
+                            View v = (View) param.thisObject;
+                            if ("ios8_main_clock".equals(v.getTag()) && param.args.length == 1 && param.args[0] instanceof Float) {
+                                param.args[0] = UiHooks.targetClockY;
+                            }
+                        }
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -190,7 +159,6 @@ public class XposedInit implements IXposedHookLoadPackage {
                         offsetYdp = intent.getFloatExtra("ls_offset_y", offsetYdp);
                         ios8StatusBarEnabled = intent.getBooleanExtra("sb_ios8_style", ios8StatusBarEnabled);
                         iosDockEnabled = intent.getBooleanExtra("dock_ios16", iosDockEnabled);
-                        XposedBridge.log("BetterLinage: Settings updated! align=" + clockAlign + " x=" + offsetXdp + " y=" + offsetYdp);
                     } else {
                         reloadPrefs();
                     }
@@ -207,7 +175,6 @@ public class XposedInit implements IXposedHookLoadPackage {
             appCtx.sendBroadcast(req);
         } catch (Throwable t) {
             receiverRegistered = false;
-            XposedBridge.log("BetterLinage Receiver error: " + t.getMessage());
         }
     }
 }
