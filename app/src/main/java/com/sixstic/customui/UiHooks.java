@@ -250,7 +250,6 @@ public class UiHooks {
 
                 return true;
             }
-        });
     }
 
     private static void positionAndTintDateIcons(List<ImageView> activeIcons,
@@ -419,7 +418,7 @@ public class UiHooks {
         float measuredTextWidth = 0f;
         for (String line : lines) {
             float w = tv.getPaint() != null ? tv.getPaint().measureText(line) : 0f;
-    private static float getEffectiveTextWidth(TextView tv) {
+    private static float getEffectiveTextWidth(TextView tv) 
         CharSequence cs = tv.getText();
         String textStr = cs != null ? cs.toString() : "";
         String[] lines = textStr.split("\n");
