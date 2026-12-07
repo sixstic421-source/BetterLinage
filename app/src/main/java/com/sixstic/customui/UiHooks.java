@@ -53,7 +53,6 @@ public class UiHooks {
                 long now = System.currentTimeMillis();
                 TextView clockTv = clockRef.get();
 
-                // Сканируем дерево не чаще 1 раза в 350 мс (или мгновенно при смене настроек)
                 if (now - lastScanMs > 350L) {
                     lastScanMs = now;
                     int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
@@ -113,16 +112,13 @@ public class UiHooks {
                     clockTv = foundClock;
                 }
 
-                // 1. Статус-бар (быстрое обновление по кэшу)
                 updateStatusBarFast(root.getWidth(), density);
 
-                // 2. Иконка замка
                 View lockView = lockRef.get();
                 if (lockView != null) {
                     applyLockState(lockView);
                 }
 
-                // 3. Часы и дата локскрина (только если часы реально видны на экране)
                 if (clockTv == null || !clockTv.isShown() || clockTv.getWidth() <= 0) return true;
 
                 int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
