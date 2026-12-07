@@ -116,8 +116,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                 }
             });
 
-            // Блокируем попытки SystemUI сбросить позицию часов и даты при смене трека или анимациях
-            try {
+                      try {
                 XposedBridge.hookAllMethods(View.class, "setTranslationX", new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
@@ -125,13 +124,12 @@ public class XposedInit implements IXposedHookLoadPackage {
                             Object tag = ((View) param.thisObject).getTag();
                             if ("ios8_main_clock".equals(tag)) {
                                 param.args[0] = UiHooks.targetClockX;
-                            } else if ("ios8_synced_date".equals(tag)) {
-                                param.args[0] = UiHooks.targetDateX;
                             }
                         }
                     }
                 });
             } catch (Throwable ignored) {
+            }
             }
         }
     }
