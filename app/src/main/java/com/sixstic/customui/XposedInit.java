@@ -26,8 +26,6 @@ public class XposedInit implements IXposedHookLoadPackage {
     public static volatile boolean syncDateEnabled = true;
     public static volatile boolean hideLockEnabled = false;
     public static volatile int clockAlign = 0;
-    public static volatile float offsetXdp = 0f;
-    public static volatile float offsetYdp = 0f;
     public static volatile boolean ios8StatusBarEnabled = false;
     public static volatile boolean iosDockEnabled = false;
 
@@ -41,8 +39,6 @@ public class XposedInit implements IXposedHookLoadPackage {
             syncDateEnabled = prefs.getBoolean("ls_sync_date", true);
             hideLockEnabled = prefs.getBoolean("ls_hide_lock", false);
             clockAlign = prefs.getInt("ls_clock_align", 0);
-            offsetXdp = prefs.getFloat("ls_offset_x", 0f);
-            offsetYdp = prefs.getFloat("ls_offset_y", 0f);
             ios8StatusBarEnabled = prefs.getBoolean("sb_ios8_style", false);
             iosDockEnabled = prefs.getBoolean("dock_ios16", false);
         } catch (Throwable ignored) {
@@ -52,17 +48,24 @@ public class XposedInit implements IXposedHookLoadPackage {
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
         final String pkg = lpparam.packageName;
+        final boolean isAndroid = "android".equals(pkg);
         final boolean isSystemUI = "com.android.systemui".equals(pkg);
         final boolean isLauncher = "com.android.launcher3".equals(pkg)
                 || "com.google.android.apps.nexuslauncher".equals(pkg)
                 || "org.lineageos.trebuchet".equals(pkg);
+
+        if (!isAndroid && !isSystemUI && !isLauncher) return;
+
+        // Подключаем плавные системные анимации (в android и systemui)
+        if (isAndroid || isSystemUI) {
+            UiHooks.hookSmoothAnimations(lpparam);
+        }
 
         if (!isSystemUI && !isLauncher) return;
 
         XposedBridge.log("BetterLinage: Active in " + pkg);
         reloadPrefs();
 
-        // TextView.onDraw разрешён в ART Android 17; внутри стоит мгновенная проверка тега без нагрузки
         XposedBridge.hookAllMethods(TextView.class, "onDraw", new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
@@ -112,33 +115,6 @@ public class XposedInit implements IXposedHookLoadPackage {
                     }
                 }
             });
-
-            try {
-                XposedBridge.hookAllMethods(View.class, "setTranslationX", new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof View) {
-                            View v = (View) param.thisObject;
-                            if ("ios8_main_clock".equals(v.getTag()) && param.args.length == 1 && param.args[0] instanceof Float) {
-                                param.args[0] = UiHooks.targetClockX;
-                            }
-                        }
-                    }
-                });
-
-                XposedBridge.hookAllMethods(View.class, "setTranslationY", new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof View) {
-                            View v = (View) param.thisObject;
-                            if ("ios8_main_clock".equals(v.getTag()) && param.args.length == 1 && param.args[0] instanceof Float) {
-                                param.args[0] = UiHooks.targetClockY;
-                            }
-                        }
-                    }
-                });
-            } catch (Throwable ignored) {
-            }
         }
     }
 
@@ -157,8 +133,6 @@ public class XposedInit implements IXposedHookLoadPackage {
                         syncDateEnabled = intent.getBooleanExtra("ls_sync_date", syncDateEnabled);
                         hideLockEnabled = intent.getBooleanExtra("ls_hide_lock", hideLockEnabled);
                         clockAlign = intent.getIntExtra("ls_clock_align", clockAlign);
-                        offsetXdp = intent.getFloatExtra("ls_offset_x", offsetXdp);
-                        offsetYdp = intent.getFloatExtra("ls_offset_y", offsetYdp);
                         ios8StatusBarEnabled = intent.getBooleanExtra("sb_ios8_style", ios8StatusBarEnabled);
                         iosDockEnabled = intent.getBooleanExtra("dock_ios16", iosDockEnabled);
                     } else {
