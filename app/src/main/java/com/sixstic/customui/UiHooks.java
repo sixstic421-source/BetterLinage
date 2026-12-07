@@ -66,6 +66,39 @@ public class UiHooks {
     public static void forceRefreshNow() {
         lastScanMs = 0L;
     }
+    
+    public static void interceptEarlyView(View v) {
+        if (v == null || !XposedInit.syncDateEnabled || currentClockColor == Color.TRANSPARENT) return;
+        if ("ios8_synced_date".equals(v.getTag()) || "ios8_main_clock".equals(v.getTag())) return;
+
+        TextView clockTv = clockRef.get();
+        if (clockTv == null || !clockTv.isShown() || v == clockTv) return;
+
+        if (v instanceof TextView) {
+            TextView tv = (TextView) v;
+            if (tv.getTextSize() >= clockTv.getTextSize()) return;
+            if (isInsideMediaOrNotification(tv)) return;
+
+            int[] cLoc = new int[2];
+            clockTv.getLocationOnScreen(cLoc);
+            float clockBaseY = cLoc[1] - clockTv.getTranslationY();
+            float maxDateY = clockBaseY + clockTv.getHeight() + (55f * tv.getResources().getDisplayMetrics().density);
+
+            int[] loc = new int[2];
+            tv.getLocationOnScreen(loc);
+            float topY = loc[1] - tv.getTranslationY();
+
+            if (topY >= (clockBaseY - 25f * tv.getResources().getDisplayMetrics().density) && topY <= maxDateY) {
+                tv.setTag("ios8_synced_date");
+                tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
+                tv.setTextColor(currentClockColor);
+                Typeface targetFont = resolveDateTypeface(currentClockFont);
+                if (targetFont != null) tv.setTypeface(targetFont);
+                // Запускаем немедленный пересчёт позиции строки в этом же кадре
+                lastScanMs = 0L;
+            }
+        }
+    }
 
     public static void attachOptimizedSystemUi(final ViewGroup root) {
         if (root == null || !"com.android.systemui".equals(root.getContext().getPackageName())) return;
