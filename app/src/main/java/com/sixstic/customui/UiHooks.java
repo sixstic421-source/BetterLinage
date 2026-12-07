@@ -215,7 +215,7 @@ totalIconsBlockWidth += iconSpacing * (activeIcons.size() - 1) + gapDateToIcon;
 TextView primaryDateTv = null;
 float dateRightX = 0f;
 float dateCenterY = 0f;
-for (WeakReference ref : dateRefs) {
+for (WeakReference<TextView> ref : dateRefs) {
 TextView tv = ref.get();
 if (tv == null || !tv.isShown()) continue;
 float dateShiftX = calculateAlignShiftX(tv, XposedInit.clockAlign, screenWidth, sidePaddingPx);
@@ -308,7 +308,7 @@ root.setTag("bl_attached");
 final float density = root.getContext().getResources().getDisplayMetrics().density;
 root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
 private long lastCheck = 0L;
-private WeakReference hotseatRef = new WeakReference<>(null);
+private WeakReference<View> hotseatRef = new WeakReference<>(null);
 @Override
 public boolean onPreDraw() {
 long now = System.currentTimeMillis();
