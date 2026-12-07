@@ -155,16 +155,12 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
     var syncDate by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_LS_SYNC_DATE, true)) }
     var hideLock by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_LS_HIDE_LOCK, false)) }
     var alignment by remember { mutableIntStateOf(prefs.getInt(Prefs.KEY_LS_CLOCK_ALIGN, 0)) }
-    var offsetX by remember { mutableFloatStateOf(prefs.getFloat(Prefs.KEY_LS_OFFSET_X, 0f)) }
-    var offsetY by remember { mutableFloatStateOf(prefs.getFloat(Prefs.KEY_LS_OFFSET_Y, 0f)) }
 
     fun saveAndNotify() {
         prefs.edit()
             .putBoolean(Prefs.KEY_LS_SYNC_DATE, syncDate)
             .putBoolean(Prefs.KEY_LS_HIDE_LOCK, hideLock)
             .putInt(Prefs.KEY_LS_CLOCK_ALIGN, alignment)
-            .putFloat(Prefs.KEY_LS_OFFSET_X, offsetX)
-            .putFloat(Prefs.KEY_LS_OFFSET_Y, offsetY)
             .apply()
         notifySystemUI(context, prefs)
     }
@@ -200,134 +196,76 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
                     }
                 }
             }
-
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Сдвиг по горизонтали (X)", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "${offsetX.toInt()} dp",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
-                    value = offsetX,
-                    onValueChange = {
-                        offsetX = it
-                        saveAndNotify()
-                    },
-                    valueRange = -150f..150f
-                )
-            }
-
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Сдвиг по вертикали (Y)", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "${offsetY.toInt()} dp",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
-                    value = offsetY,
-                    onValueChange = {
-                        offsetY = it
-                        saveAndNotify()
-                    },
-                    valueRange = -200f..300f
-                )
-            }
-
-            OutlinedButton(
-                onClick = {
-                    alignment = 0
-                    offsetX = 0f
-                    offsetY = 0f
-                    saveAndNotify()
-                },
-                modifier = Modifier.align(Alignment.End)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.RestartAlt,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Сбросить позицию")
-            }
         }
 
         SettingsCard(title = "Элементы экрана блокировки") {
-SwitchPreferenceRow(
-title = "Синхронизация даты (SyncLockscreenDate)",
-subtitle = "Подгонять шрифт, толщину и цвет даты под главные часы",
-checked = syncDate,
-onCheckedChange = {
-syncDate = it
-saveAndNotify()
+            SwitchPreferenceRow(
+                title = "Синхронизация даты (SyncLockscreenDate)",
+                subtitle = "Подгонять шрифт, толщину и цвет даты под главные часы",
+                checked = syncDate,
+                onCheckedChange = {
+                    syncDate = it
+                    saveAndNotify()
+                }
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            SwitchPreferenceRow(
+                title = "Скрыть иконку замка (HideLockscreenLock)",
+                subtitle = "Убирает нижний значок замка без смещения уведомлений",
+                checked = hideLock,
+                onCheckedChange = {
+                    hideLock = it
+                    saveAndNotify()
+                }
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+    }
 }
-)
-HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-SwitchPreferenceRow(
-title = "Скрыть иконку замка (HideLockscreenLock)",
-subtitle = "Убирает нижний значок замка без смещения уведомлений",
-checked = hideLock,
-onCheckedChange = {
-hideLock = it
-saveAndNotify()
-}
-)
-}
-Spacer(modifier = Modifier.height(16.dp))
-}
-}
+
 @Composable
 fun StatusBarTab(prefs: SharedPreferences, context: Context) {
-var ios8Style by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_SB_IOS8_STYLE, false)) }
-Column(
-modifier = Modifier
-.fillMaxSize()
-.padding(horizontal = 16.dp)
-.verticalScroll(rememberScrollState()),
-verticalArrangement = Arrangement.spacedBy(16.dp)
-) {
-Spacer(modifier = Modifier.height(4.dp))
-SettingsCard(title = "Компоновка статус-бара") {
-SwitchPreferenceRow(
-title = "Стиль iPhone 8 (iPhone8StatusBar)",
-subtitle = "Переносит часы в центр, а индикатор Wi-Fi в левую часть",
-checked = ios8Style,
-onCheckedChange = {
-ios8Style = it
-prefs.edit().putBoolean(Prefs.KEY_SB_IOS8_STYLE, it).apply()
-notifySystemUI(context, prefs)
+    var ios8Style by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_SB_IOS8_STYLE, false)) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Spacer(modifier = Modifier.height(4.dp))
+        SettingsCard(title = "Компоновка статус-бара") {
+            SwitchPreferenceRow(
+                title = "Стиль iPhone 8 (iPhone8StatusBar)",
+                subtitle = "Переносит часы в центр, а индикатор Wi-Fi в левую часть",
+                checked = ios8Style,
+                onCheckedChange = {
+                    ios8Style = it
+                    prefs.edit().putBoolean(Prefs.KEY_SB_IOS8_STYLE, it).apply()
+                    notifySystemUI(context, prefs)
+                }
+            )
+        }
+    }
 }
-)
-}
-}
-}
+
 @Composable
 fun DockAndExtrasTab(prefs: SharedPreferences, context: Context) {
-var iosDock by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_DOCK_IOS16, false)) }
-Column(
-modifier = Modifier
-.fillMaxSize()
-.padding(horizontal = 16.dp)
-.verticalScroll(rememberScrollState()),
-verticalArrangement = Arrangement.spacedBy(16.dp)
-) {
-Spacer(modifier = Modifier.height(4.dp))
-SettingsCard(title = "Рабочий стол и панель") {
-SwitchPreferenceRow(
-title = "Док-панель iOS 16 (iOSDock)",
-subtitle = "Скруглённая подложка дока в стиле iOS",
+    var iosDock by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_DOCK_IOS16, false)) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Spacer(modifier = Modifier.height(4.dp))
+        SettingsCard(title = "Рабочий стол и панель") {
+            SwitchPreferenceRow(
+                title = "Док-панель iOS 16 (iOSDock)",
+                subtitle = "Скруглённая подложка дока в стиле iOS",
 checked = iosDock,
 onCheckedChange = {
 iosDock = it
@@ -450,8 +388,6 @@ setPackage("com.android.systemui")
 putExtra(Prefs.KEY_LS_SYNC_DATE, prefs.getBoolean(Prefs.KEY_LS_SYNC_DATE, true))
 putExtra(Prefs.KEY_LS_HIDE_LOCK, prefs.getBoolean(Prefs.KEY_LS_HIDE_LOCK, false))
 putExtra(Prefs.KEY_LS_CLOCK_ALIGN, prefs.getInt(Prefs.KEY_LS_CLOCK_ALIGN, 0))
-putExtra(Prefs.KEY_LS_OFFSET_X, prefs.getFloat(Prefs.KEY_LS_OFFSET_X, 0f))
-putExtra(Prefs.KEY_LS_OFFSET_Y, prefs.getFloat(Prefs.KEY_LS_OFFSET_Y, 0f))
 putExtra(Prefs.KEY_SB_IOS8_STYLE, prefs.getBoolean(Prefs.KEY_SB_IOS8_STYLE, false))
 putExtra(Prefs.KEY_DOCK_IOS16, prefs.getBoolean(Prefs.KEY_DOCK_IOS16, false))
 }
