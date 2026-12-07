@@ -122,6 +122,25 @@ public class UiHooks {
             }
         });
     }
+    private static boolean looksLikeDateText(TextView tv) {
+        String resName = getResName(tv).toLowerCase();
+        if (resName.contains("title") || resName.contains("artist") || resName.contains("track")
+                || resName.contains("subtitle") || resName.contains("song") || resName.contains("album")) {
+            return false;
+        }
+        if (resName.contains("date") || resName.contains("clock_date")) return true;
+
+        String text = tv.getText() != null ? tv.getText().toString().trim() : "";
+        // Дата всегда короткая (обычно 6-20 символов) и не содержит длинных тире/скобок как треки
+        if (text.length() < 4 || text.length() > 24 || text.contains(" - ") || text.contains("[") || text.contains("(")) {
+            return false;
+        }
+        // Должна содержать хотя бы одну цифру (число месяца)
+        for (int i = 0; i < text.length(); i++) {
+            if (Character.isDigit(text.charAt(i))) return true;
+        }
+        return false;
+    }
 
     private static void scanKeyguardAndStatusBar(ViewGroup root, Context context, float density, float minClockSizePx, float statusBarLimitPx) {
         float bottomLimitPx = context.getResources().getDisplayMetrics().heightPixels * 0.65f;
@@ -166,30 +185,41 @@ public class UiHooks {
             foundClock.getLocationOnScreen(cLoc);
             float clockBaseY = cLoc[1] - foundClock.getTranslationY();
             float clockBottomY = clockBaseY + foundClock.getHeight();
-            float maxDateY = clockBottomY + (48f * density);
+            float maxDateY = clockBottomY + (44f * density);
 
             for (TextView tv : visibleTexts) {
                 if (tv == foundClock || tv.getTextSize() >= foundClock.getTextSize()) continue;
                 int[] loc = new int[2];
                 tv.getLocationOnScreen(loc);
                 float baseTopY = loc[1] - tv.getTranslationY();
-                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 25f * density) && baseTopY <= maxDateY) {
+                // Строго проверяем, что это именно дата, а не название трека на AOD
+                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 20f * density) && baseTopY <= maxDateY
+                        && looksLikeDateText(tv)) {
                     dateRefs.add(new WeakReference<>(tv));
                 }
             }
 
-            for (ImageView iv : visibleIcons) {
-                String resName = getResName(iv);
-                if (resName.contains("udfps") || resName.contains("fingerprint") || resName.contains("carrier")
-                        || resName.contains("media") || resName.contains("album") || resName.contains("play")
-                        || resName.contains("pause") || resName.contains("next") || resName.contains("prev")) continue;
-                int[] loc = new int[2];
-                iv.getLocationOnScreen(loc);
-                float baseTopY = loc[1] - iv.getTranslationY();
-                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 25f * density) && baseTopY <= maxDateY
-                        && iv.getWidth() > 0 && iv.getWidth() < (36f * density)
-                        && iv.getHeight() > 0 && iv.getHeight() < (36f * density)) {
-                    dateIconRefs.add(new WeakReference<>(iv));
+            // Иконки (будильник/погода) ищем только в той же строке, где находится найденная дата
+            if (!dateRefs.isEmpty() && dateRefs.get(0).get() != null) {
+                TextView mainDate = dateRefs.get(0).get();
+                int[] dLoc = new int[2];
+                mainDate.getLocationOnScreen(dLoc);
+                float dateTopY = dLoc[1] - mainDate.getTranslationY();
+                float dateBottomY = dateTopY + mainDate.getHeight();
+
+                for (ImageView iv : visibleIcons) {
+                    String resName = getResName(iv);
+                    if (resName.contains("udfps") || resName.contains("fingerprint") || resName.contains("carrier")
+                            || resName.contains("media") || resName.contains("album") || resName.contains("play")
+                            || resName.contains("pause") || resName.contains("next") || resName.contains("prev")) continue;
+                    int[] loc = new int[2];
+                    iv.getLocationOnScreen(loc);
+                    float iconCenterY = (loc[1] - iv.getTranslationY()) + (iv.getHeight() / 2f);
+                    if (iconCenterY >= (dateTopY - 6f * density) && iconCenterY <= (dateBottomY + 6f * density)
+                            && iv.getWidth() > 0 && iv.getWidth() < (30f * density)
+                            && iv.getHeight() > 0 && iv.getHeight() < (30f * density)) {
+                        dateIconRefs.add(new WeakReference<>(iv));
+                    }
                 }
             }
         }
@@ -197,8 +227,8 @@ public class UiHooks {
 
     private static void syncDateAndIcons(float density, int screenWidth, float sidePaddingPx,
                                          int liveColor, Typeface liveFont) {
-        float gapDateToIcon = 8f * density;
-        float iconSpacing = 5f * density;
+        float gapDateToIcon = 6f * density;
+        float iconSpacing = 4f * density;
         List<ImageView> activeIcons = new ArrayList<>();
         float totalIconsBlockWidth = 0f;
 
@@ -210,63 +240,90 @@ public class UiHooks {
             }
         }
         if (!activeIcons.isEmpty()) {
-totalIconsBlockWidth += iconSpacing * (activeIcons.size() - 1) + gapDateToIcon;
+            totalIconsBlockWidth += iconSpacing * (activeIcons.size() - 1) + gapDateToIcon;
+        }
+
+        TextView primaryDateTv = null;
+        float dateRightX = 0f;
+        float dateCenterY = 0f;
+
+        for (WeakReference<TextView> ref : dateRefs) {
+            TextView tv = ref.get();
+            if (tv == null || !tv.isShown()) continue;
+
+            float dateShiftX = calculateAlignShiftX(tv, XposedInit.clockAlign, screenWidth, sidePaddingPx);
+            if (primaryDateTv == null && !activeIcons.isEmpty()) {
+                if (XposedInit.clockAlign == 1) dateShiftX -= (totalIconsBlockWidth / 2f);
+                else if (XposedInit.clockAlign == 2) dateShiftX -= totalIconsBlockWidth;
+            }
+
+            if (primaryDateTv == null) {
+                targetDateX = dateShiftX;
+                primaryDateTv = tv;
+                int[] dLoc = new int[2];
+                tv.getLocationOnScreen(dLoc);
+                float baseLeft = dLoc[0] - tv.getTranslationX();
+                dateRightX = baseLeft + dateShiftX + getEffectiveTextWidth(tv);
+                dateCenterY = (dLoc[1] - tv.getTranslationY()) + (tv.getHeight() / 2f);
+            }
+
+            applyAlignGravity(tv, XposedInit.clockAlign);
+            applyTranslationX(tv, dateShiftX);
+
+            if (XposedInit.syncDateEnabled) {
+                if (!"ios8_synced_date".equals(tv.getTag())) {
+                    tv.setTag("ios8_synced_date");
+                    tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
+                }
+                if (tv.getCurrentTextColor() != liveColor) tv.setTextColor(liveColor);
+                if (tv.getPaint() != null && tv.getPaint().getColor() != liveColor) tv.getPaint().setColor(liveColor);
+                if (liveFont != null && tv.getTypeface() != liveFont) tv.setTypeface(liveFont);
+                if (tv.getAlpha() < 0.95f && tv.getAlpha() > 0.2f) tv.setAlpha(1.0f);
+            } else if ("ios8_synced_date".equals(tv.getTag())) {
+                tv.setTag(null);
+            }
+        }
+
+        if (primaryDateTv != null && !activeIcons.isEmpty()) {
+            float cursorX = dateRightX + gapDateToIcon;
+            for (ImageView iv : activeIcons) {
+                int[] loc = new int[2];
+                iv.getLocationOnScreen(loc);
+                float shiftX = cursorX - (loc[0] - iv.getTranslationX());
+                float shiftY = (dateCenterY - (iv.getHeight() / 2f)) - (loc[1] - iv.getTranslationY());
+                applyTranslationX(iv, shiftX);
+                if (Math.abs(iv.getTranslationY() - shiftY) > 1.5f) iv.setTranslationY(shiftY);
+
+                if (XposedInit.syncDateEnabled) {
+                    iv.setTag("ios8_synced_icon");
+                    iv.setColorFilter(liveColor, PorterDuff.Mode.SRC_IN);
+                    if (iv.getAlpha() < 0.95f && iv.getAlpha() > 0.2f) iv.setAlpha(1.0f);
+                } else if ("ios8_synced_icon".equals(iv.getTag())) {
+                    iv.setTag(null);
+                    iv.clearColorFilter();
+                }
+                cursorX += iv.getWidth() + iconSpacing;
+            }
+        }
+    }
+
+    private static float calculateAlignShiftX(TextView tv, int align, float screenWidth, float sidePadding) {
+        int[] loc = new int[2];
+        tv.getLocationOnScreen(loc);
+        float baseLeft = loc[0] - tv.getTranslationX();
+        float effectiveWidth = getEffectiveTextWidth(tv);
+
+        // Если View шире контента (на всю ширину экрана), выравниваем текст внутри неё по краю
+        if (tv.getWidth() > effectiveWidth + (16f * tv.getResources().getDisplayMetrics().density)) {
+            if (align == 1) return ((screenWidth - tv.getWidth()) / 2f) - baseLeft;
+            if (align == 2) return (screenWidth - sidePadding - tv.getWidth()) - baseLeft;
+            return sidePadding - baseLeft;
+        }
+if (align == 1) return ((screenWidth - effectiveWidth) / 2f) - baseLeft;
+if (align == 2) return (screenWidth - sidePadding - effectiveWidth) - baseLeft;
+return sidePadding - baseLeft;
 }
-TextView primaryDateTv = null;
-float dateRightX = 0f;
-float dateCenterY = 0f;
-for (WeakReference<TextView> ref : dateRefs) {
-TextView tv = ref.get();
-if (tv == null || !tv.isShown()) continue;
-float dateShiftX = calculateAlignShiftX(tv, XposedInit.clockAlign, screenWidth, sidePaddingPx);
-if (primaryDateTv == null && !activeIcons.isEmpty()) {
-if (XposedInit.clockAlign == 1) dateShiftX -= (totalIconsBlockWidth / 2f);
-else if (XposedInit.clockAlign == 2) dateShiftX -= totalIconsBlockWidth;
-}
-if (primaryDateTv == null) {
-targetDateX = dateShiftX;
-primaryDateTv = tv;
-int[] dLoc = new int[2];
-tv.getLocationOnScreen(dLoc);
-dateRightX = (dLoc[0] - tv.getTranslationX()) + dateShiftX + getEffectiveTextWidth(tv);
-dateCenterY = (dLoc[1] - tv.getTranslationY()) + (tv.getHeight() / 2f);
-}
-applyAlignGravity(tv, XposedInit.clockAlign);
-applyTranslationX(tv, dateShiftX);
-if (XposedInit.syncDateEnabled) {
-if (!"ios8_synced_date".equals(tv.getTag())) {
-tv.setTag("ios8_synced_date");
-tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
-}
-if (tv.getCurrentTextColor() != liveColor) tv.setTextColor(liveColor);
-if (tv.getPaint() != null && tv.getPaint().getColor() != liveColor) tv.getPaint().setColor(liveColor);
-if (liveFont != null && tv.getTypeface() != liveFont) tv.setTypeface(liveFont);
-if (tv.getAlpha() < 0.95f && tv.getAlpha() > 0.2f) tv.setAlpha(1.0f);
-} else if ("ios8_synced_date".equals(tv.getTag())) {
-tv.setTag(null);
-}
-}
-if (primaryDateTv != null && !activeIcons.isEmpty()) {
-float cursorX = dateRightX + gapDateToIcon;
-for (ImageView iv : activeIcons) {
-int[] loc = new int[2];
-iv.getLocationOnScreen(loc);
-float shiftX = cursorX - (loc[0] - iv.getTranslationX());
-float shiftY = (dateCenterY - (iv.getHeight() / 2f)) - (loc[1] - iv.getTranslationY());
-applyTranslationX(iv, shiftX);
-if (Math.abs(iv.getTranslationY() - shiftY) > 1.5f) iv.setTranslationY(shiftY);
-if (XposedInit.syncDateEnabled) {
-iv.setTag("ios8_synced_icon");
-iv.setColorFilter(liveColor, PorterDuff.Mode.SRC_IN);
-if (iv.getAlpha() < 0.95f && iv.getAlpha() > 0.2f) iv.setAlpha(1.0f);
-} else if ("ios8_synced_icon".equals(iv.getTag())) {
-iv.setTag(null);
-iv.clearColorFilter();
-}
-cursorX += iv.getWidth() + iconSpacing;
-}
-}
-}
+
 private static void applyAlignGravity(TextView tv, int align) {
 int desiredHoriz = (align == 1) ? Gravity.CENTER_HORIZONTAL : (align == 2 ? Gravity.END : Gravity.START);
 int current = tv.getGravity();
@@ -373,21 +430,7 @@ if (w > maxW) maxW = w;
 }
 return (maxW > 0f && maxW < tv.getWidth()) ? maxW : tv.getWidth();
 }
-private static float calculateAlignShiftX(TextView tv, int align, float screenWidth, float sidePadding) {
-// Если View уже занимает всю ширину экрана, смещение делаем через Gravity, иначе через TranslationX
-if (tv.getWidth() >= screenWidth - (sidePadding * 2f)) {
-if (align == 0) return sidePadding;
-if (align == 2) return -sidePadding;
-return 0f;
-}
-int[] loc = new int[2];
-tv.getLocationOnScreen(loc);
-float baseLeft = loc[0] - tv.getTranslationX();
-float effectiveWidth = getEffectiveTextWidth(tv);
-if (align == 1) return ((screenWidth - effectiveWidth) / 2f) - baseLeft;
-if (align == 2) return (screenWidth - sidePadding - effectiveWidth) - baseLeft;
-return sidePadding - baseLeft;
-}
+
 private static String getResName(View v) {
 int id = v.getId();
 if (id == View.NO_ID || id <= 0) return "";
