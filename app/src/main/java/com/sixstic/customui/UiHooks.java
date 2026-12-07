@@ -242,16 +242,16 @@ public class UiHooks {
                     }
                 }
 
-                // Выстраиваем иконки строго напротив даты по горизонтали и красим их
+                                // Выстраиваем иконки строго напротив даты по горизонтали и красим их
                 if (primaryDateTv != null && !activeIcons.isEmpty()) {
                     positionAndTintDateIcons(activeIcons, primaryDateVisualRightX, primaryDateCenterY,
                             gapDateToIcon, iconSpacing, liveColor);
                 }
 
-                        return true;
-                    }
-    });
-}
+                return true;
+            }
+        });
+    }
 
     private static void positionAndTintDateIcons(List<ImageView> activeIcons,
                                                  float dateRightX, float dateCenterY,
