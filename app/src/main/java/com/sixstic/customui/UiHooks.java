@@ -8,8 +8,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 import android.view.animation.Interpolator;
 import android.view.animation.PathInterpolator;
@@ -28,6 +30,8 @@ public class UiHooks {
 
     public static volatile int currentClockColor = Color.TRANSPARENT;
     public static volatile Typeface currentClockFont = null;
+    public static volatile float targetClockX = 0f;
+    public static volatile float targetDateX = 0f;
 
     private static final Interpolator IOS_EASE_OUT = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
 
@@ -80,7 +84,12 @@ public class UiHooks {
                 long now = System.currentTimeMillis();
                 TextView clockTv = clockRef.get();
 
-                if (now - lastScanMs > 450L || clockTv == null || !clockTv.isShown()) {
+                // Пересканируем только если часы реально пропали или раз в 1.5 сек (не дергаем при смене трека)
+                if ((clockTv == null || !clockTv.isAttachedToWindow() || !clockTv.isShown()) && (now - lastScanMs > 300L)) {
+                    lastScanMs = now;
+                    scanKeyguardAndStatusBar(root, context, density, minClockSizePx, statusBarLimitPx);
+                    clockTv = clockRef.get();
+                } else if (now - lastScanMs > 1500L) {
                     lastScanMs = now;
                     scanKeyguardAndStatusBar(root, context, density, minClockSizePx, statusBarLimitPx);
                     clockTv = clockRef.get();
@@ -91,13 +100,15 @@ public class UiHooks {
                 View lockView = lockRef.get();
                 if (lockView != null) applyLockState(lockView);
 
-                if (clockTv == null || !clockTv.isShown() || clockTv.getWidth() <= 0 || clockTv.isLayoutRequested()) return true;
+                if (clockTv == null || !clockTv.isShown() || clockTv.getWidth() <= 0) return true;
 
                 int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
                 float clockShiftX = calculateAlignShiftX(clockTv, XposedInit.clockAlign, screenWidth, sidePaddingPx);
 
+                targetClockX = clockShiftX;
                 clockTv.setTag("ios8_main_clock");
-                applyTranslation(clockTv, clockShiftX, 0f);
+                applyAlignGravity(clockTv, XposedInit.clockAlign);
+                applyTranslationX(clockTv, clockShiftX);
 
                 int paintColor = (clockTv.getPaint() != null) ? clockTv.getPaint().getColor() : clockTv.getCurrentTextColor();
                 int liveColor = resolveLiveClockColor(context, paintColor);
@@ -155,14 +166,14 @@ public class UiHooks {
             foundClock.getLocationOnScreen(cLoc);
             float clockBaseY = cLoc[1] - foundClock.getTranslationY();
             float clockBottomY = clockBaseY + foundClock.getHeight();
-            float maxDateY = clockBottomY + (55f * density);
+            float maxDateY = clockBottomY + (48f * density);
 
             for (TextView tv : visibleTexts) {
                 if (tv == foundClock || tv.getTextSize() >= foundClock.getTextSize()) continue;
                 int[] loc = new int[2];
                 tv.getLocationOnScreen(loc);
                 float baseTopY = loc[1] - tv.getTranslationY();
-                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 30f * density) && baseTopY <= maxDateY) {
+                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 25f * density) && baseTopY <= maxDateY) {
                     dateRefs.add(new WeakReference<>(tv));
                 }
             }
@@ -175,7 +186,7 @@ public class UiHooks {
                 int[] loc = new int[2];
                 iv.getLocationOnScreen(loc);
                 float baseTopY = loc[1] - iv.getTranslationY();
-                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 30f * density) && baseTopY <= maxDateY
+                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 25f * density) && baseTopY <= maxDateY
                         && iv.getWidth() > 0 && iv.getWidth() < (36f * density)
                         && iv.getHeight() > 0 && iv.getHeight() < (36f * density)) {
                     dateIconRefs.add(new WeakReference<>(iv));
@@ -199,30 +210,29 @@ public class UiHooks {
             }
         }
         if (!activeIcons.isEmpty()) {
-            totalIconsBlockWidth += iconSpacing * (activeIcons.size() - 1) + gapDateToIcon;
-        }
-
-        TextView primaryDateTv = null;
-        float dateRightX = 0f;
-        float dateCenterY = 0f;
-
-        for (WeakReference<TextView> ref : dateRefs) {
-            TextView tv = ref.get();
-            if (tv == null || !tv.isShown() || tv.isLayoutRequested()) continue;
-
-            float dateShiftX = calculateAlignShiftX(tv, XposedInit.clockAlign, screenWidth, sidePaddingPx);
-            if (primaryDateTv == null && !activeIcons.isEmpty()) {
-                if (XposedInit.clockAlign == 1) dateShiftX -= (totalIconsBlockWidth / 2f);
+totalIconsBlockWidth += iconSpacing * (activeIcons.size() - 1) + gapDateToIcon;
+}
+TextView primaryDateTv = null;
+float dateRightX = 0f;
+float dateCenterY = 0f;
+for (WeakReference ref : dateRefs) {
+TextView tv = ref.get();
+if (tv == null || !tv.isShown()) continue;
+float dateShiftX = calculateAlignShiftX(tv, XposedInit.clockAlign, screenWidth, sidePaddingPx);
+if (primaryDateTv == null && !activeIcons.isEmpty()) {
+if (XposedInit.clockAlign == 1) dateShiftX -= (totalIconsBlockWidth / 2f);
 else if (XposedInit.clockAlign == 2) dateShiftX -= totalIconsBlockWidth;
 }
-applyTranslation(tv, dateShiftX, 0f);
 if (primaryDateTv == null) {
+targetDateX = dateShiftX;
 primaryDateTv = tv;
 int[] dLoc = new int[2];
 tv.getLocationOnScreen(dLoc);
 dateRightX = (dLoc[0] - tv.getTranslationX()) + dateShiftX + getEffectiveTextWidth(tv);
 dateCenterY = (dLoc[1] - tv.getTranslationY()) + (tv.getHeight() / 2f);
 }
+applyAlignGravity(tv, XposedInit.clockAlign);
+applyTranslationX(tv, dateShiftX);
 if (XposedInit.syncDateEnabled) {
 if (!"ios8_synced_date".equals(tv.getTag())) {
 tv.setTag("ios8_synced_date");
@@ -239,12 +249,12 @@ tv.setTag(null);
 if (primaryDateTv != null && !activeIcons.isEmpty()) {
 float cursorX = dateRightX + gapDateToIcon;
 for (ImageView iv : activeIcons) {
-if (iv.isLayoutRequested()) continue;
 int[] loc = new int[2];
 iv.getLocationOnScreen(loc);
 float shiftX = cursorX - (loc[0] - iv.getTranslationX());
 float shiftY = (dateCenterY - (iv.getHeight() / 2f)) - (loc[1] - iv.getTranslationY());
-applyTranslation(iv, shiftX, shiftY);
+applyTranslationX(iv, shiftX);
+if (Math.abs(iv.getTranslationY() - shiftY) > 1.5f) iv.setTranslationY(shiftY);
 if (XposedInit.syncDateEnabled) {
 iv.setTag("ios8_synced_icon");
 iv.setColorFilter(liveColor, PorterDuff.Mode.SRC_IN);
@@ -255,6 +265,13 @@ iv.clearColorFilter();
 }
 cursorX += iv.getWidth() + iconSpacing;
 }
+}
+}
+private static void applyAlignGravity(TextView tv, int align) {
+int desiredHoriz = (align == 1) ? Gravity.CENTER_HORIZONTAL : (align == 2 ? Gravity.END : Gravity.START);
+int current = tv.getGravity();
+if ((current & Gravity.HORIZONTAL_GRAVITY_MASK) != desiredHoriz) {
+tv.setGravity((current & ~Gravity.HORIZONTAL_GRAVITY_MASK) | desiredHoriz);
 }
 }
 private static void updateStatusBarFast(float barWidth, float density) {
@@ -272,16 +289,16 @@ if (clockView != null && clockView.getVisibility() == View.VISIBLE && clockView.
 clockView.setTag("ios8_sb_moved");
 int[] loc = new int[2];
 clockView.getLocationOnScreen(loc);
-applyTranslation(clockView, ((barWidth - clockView.getWidth()) / 2f) - (loc[0] - clockView.getTranslationX()), 0f);
+applyTranslationX(clockView, ((barWidth - clockView.getWidth()) / 2f) - (loc[0] - clockView.getTranslationX()));
 }
 if (wifiView != null && wifiView.getVisibility() == View.VISIBLE && wifiView.getWidth() > 0) {
 wifiView.setTag("ios8_sb_moved");
 int[] wifiLoc = new int[2];
 wifiView.getLocationOnScreen(wifiLoc);
-applyTranslation(wifiView, (14f * density) - (wifiLoc[0] - wifiView.getTranslationX()), 0f);
+applyTranslationX(wifiView, (14f * density) - (wifiLoc[0] - wifiView.getTranslationX()));
 if (leftSide != null && leftSide != clockView) {
 leftSide.setTag("ios8_sb_moved");
-applyTranslation(leftSide, wifiView.getWidth() + (6f * density), 0f);
+applyTranslationX(leftSide, wifiView.getWidth() + (6f * density));
 }
 }
 }
@@ -291,7 +308,7 @@ root.setTag("bl_attached");
 final float density = root.getContext().getResources().getDisplayMetrics().density;
 root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
 private long lastCheck = 0L;
-private WeakReference<View> hotseatRef = new WeakReference<>(null);
+private WeakReference hotseatRef = new WeakReference<>(null);
 @Override
 public boolean onPreDraw() {
 long now = System.currentTimeMillis();
@@ -339,12 +356,13 @@ lockView.setAlpha(1f);
 private static void resetMovedView(View v) {
 if (v != null && "ios8_sb_moved".equals(v.getTag())) {
 v.setTag(null);
-applyTranslation(v, 0f, 0f);
+applyTranslationX(v, 0f);
 }
 }
-private static void applyTranslation(View v, float targetX, float targetY) {
-if (Math.abs(v.getTranslationX() - targetX) > 1.5f) v.setTranslationX(targetX);
-if (Math.abs(v.getTranslationY() - targetY) > 1.5f) v.setTranslationY(targetY);
+private static void applyTranslationX(View v, float targetX) {
+if (Math.abs(v.getTranslationX() - targetX) > 1.0f) {
+v.setTranslationX(targetX);
+}
 }
 private static float getEffectiveTextWidth(TextView tv) {
 String textStr = tv.getText() != null ? tv.getText().toString() : "";
@@ -356,13 +374,19 @@ if (w > maxW) maxW = w;
 return (maxW > 0f && maxW < tv.getWidth()) ? maxW : tv.getWidth();
 }
 private static float calculateAlignShiftX(TextView tv, int align, float screenWidth, float sidePadding) {
+// Если View уже занимает всю ширину экрана, смещение делаем через Gravity, иначе через TranslationX
+if (tv.getWidth() >= screenWidth - (sidePadding * 2f)) {
+if (align == 0) return sidePadding;
+if (align == 2) return -sidePadding;
+return 0f;
+}
 int[] loc = new int[2];
 tv.getLocationOnScreen(loc);
 float baseLeft = loc[0] - tv.getTranslationX();
 float effectiveWidth = getEffectiveTextWidth(tv);
 if (align == 1) return ((screenWidth - effectiveWidth) / 2f) - baseLeft;
 if (align == 2) return (screenWidth - sidePadding - effectiveWidth) - baseLeft;
-return 0f;
+return sidePadding - baseLeft;
 }
 private static String getResName(View v) {
 int id = v.getId();
@@ -393,19 +417,38 @@ return accent;
 }
 return Color.argb(255, r, g, b);
 }
+private static boolean isInsideMediaOrNotification(View v) {
+ViewParent p = v.getParent();
+int depth = 0;
+while (p instanceof View && depth < 12) {
+String name = getResName((View) p);
+if (!name.isEmpty() && (name.contains("media") || name.contains("notification")
+|| name.contains("qs_") || name.contains("bouncer") || name.contains("carousel"))) {
+return true;
+}
+p = p.getParent();
+depth++;
+}
+return false;
+}
 private static void collectKeyguardElements(View v, List textsOut, List iconsOut, View lockView) {
 if (v == null || v == lockView || v.getVisibility() != View.VISIBLE || v.getAlpha() <= 0.05f) return;
 String resName = getResName(v);
 if (!resName.isEmpty() && (resName.contains("notification") || resName.contains("qs_") || resName.contains("quick_settings")
 || resName.contains("bouncer") || resName.contains("pin_") || resName.contains("password") || resName.contains("pattern")
 || resName.contains("keyguard_message") || resName.contains("emergency") || resName.contains("volume")
-|| resName.contains("media") || resName.contains("album") || resName.contains("artist") || resName.contains("header_title"))) return;
+|| resName.contains("media") || resName.contains("album") || resName.contains("artist") || resName.contains("header_title")
+|| resName.contains("carousel"))) return;
 if (v instanceof TextView) {
 TextView tv = (TextView) v;
-if (tv.getText() != null && tv.getWidth() > 0 && tv.getText().toString().trim().length() > 1) textsOut.add(tv);
+if (tv.getText() != null && tv.getWidth() > 0 && tv.getText().toString().trim().length() > 1 && !isInsideMediaOrNotification(tv)) {
+textsOut.add(tv);
+}
 } else if (v instanceof ImageView) {
 ImageView iv = (ImageView) v;
-if (iv.getDrawable() != null && iv.getWidth() > 0) iconsOut.add(iv);
+if (iv.getDrawable() != null && iv.getWidth() > 0 && !isInsideMediaOrNotification(iv)) {
+iconsOut.add(iv);
+}
 } else if (v instanceof ViewGroup) {
 ViewGroup vg = (ViewGroup) v;
 for (int i = 0; i < vg.getChildCount(); i++) collectKeyguardElements(vg.getChildAt(i), textsOut, iconsOut, lockView);
