@@ -55,7 +55,7 @@ public class UiHooks {
                 long now = System.currentTimeMillis();
                 TextView clockTv = clockRef.get();
 
-                if (now - lastScanMs > 350L) {
+                if (now - lastScanMs > 450L || clockTv == null || !clockTv.isShown()) {
                     lastScanMs = now;
                     scanKeyguardAndStatusBar(root, context, density, minClockSizePx, statusBarLimitPx);
                     clockTv = clockRef.get();
@@ -67,6 +67,9 @@ public class UiHooks {
                 if (lockView != null) applyLockState(lockView);
 
                 if (clockTv == null || !clockTv.isShown() || clockTv.getWidth() <= 0) return true;
+
+                // Ждем завершения системного layout, чтобы часы не дергались при включении экрана
+                if (clockTv.isLayoutRequested()) return true;
 
                 int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
                 float offsetXpx = XposedInit.offsetXdp * density;
@@ -92,7 +95,7 @@ public class UiHooks {
     }
 
     private static void scanKeyguardAndStatusBar(ViewGroup root, Context context, float density, float minClockSizePx, float statusBarLimitPx) {
-        float bottomLimitPx = context.getResources().getDisplayMetrics().heightPixels * 0.70f;
+        float bottomLimitPx = context.getResources().getDisplayMetrics().heightPixels * 0.65f;
         View foundLock = findLockIconInRoot(root, context);
         lockRef = new WeakReference<>(foundLock);
 
@@ -133,26 +136,31 @@ public class UiHooks {
             int[] cLoc = new int[2];
             foundClock.getLocationOnScreen(cLoc);
             float clockBaseY = cLoc[1] - foundClock.getTranslationY();
+            float clockBottomY = clockBaseY + foundClock.getHeight();
+            // Ограничиваем зону поиска даты: строго не ниже 55dp от низа часов, чтобы не цеплять плеер
+            float maxDateY = clockBottomY + (55f * density);
 
             for (TextView tv : visibleTexts) {
                 if (tv == foundClock || tv.getTextSize() >= foundClock.getTextSize()) continue;
                 int[] loc = new int[2];
                 tv.getLocationOnScreen(loc);
                 float baseTopY = loc[1] - tv.getTranslationY();
-                if (baseTopY > statusBarLimitPx && Math.abs(baseTopY - clockBaseY) < (160f * density)) {
+                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 30f * density) && baseTopY <= maxDateY) {
                     dateRefs.add(new WeakReference<>(tv));
                 }
             }
 
             for (ImageView iv : visibleIcons) {
                 String resName = getResName(iv);
-                if (resName.contains("udfps") || resName.contains("fingerprint") || resName.contains("carrier")) continue;
+                if (resName.contains("udfps") || resName.contains("fingerprint") || resName.contains("carrier")
+                        || resName.contains("media") || resName.contains("album") || resName.contains("play")
+                        || resName.contains("pause") || resName.contains("next") || resName.contains("prev")) continue;
                 int[] loc = new int[2];
                 iv.getLocationOnScreen(loc);
                 float baseTopY = loc[1] - iv.getTranslationY();
-                if (baseTopY > statusBarLimitPx && Math.abs(baseTopY - clockBaseY) < (160f * density)
-                        && iv.getWidth() > 0 && iv.getWidth() < (40f * density)
-                        && iv.getHeight() > 0 && iv.getHeight() < (40f * density)) {
+                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 30f * density) && baseTopY <= maxDateY
+                        && iv.getWidth() > 0 && iv.getWidth() < (36f * density)
+                        && iv.getHeight() > 0 && iv.getHeight() < (36f * density)) {
                     dateIconRefs.add(new WeakReference<>(iv));
                 }
             }
@@ -183,7 +191,7 @@ public class UiHooks {
 
         for (WeakReference<TextView> ref : dateRefs) {
             TextView tv = ref.get();
-            if (tv == null || !tv.isShown()) continue;
+            if (tv == null || !tv.isShown() || tv.isLayoutRequested()) continue;
 
             float dateShiftX = calculateShiftX(tv, XposedInit.clockAlign, offsetXpx, screenWidth, sidePaddingPx);
             if (primaryDateTv == null && !activeIcons.isEmpty()) {
@@ -197,18 +205,17 @@ public class UiHooks {
                 int[] dLoc = new int[2];
                 tv.getLocationOnScreen(dLoc);
                 dateRightX = (dLoc[0] - tv.getTranslationX()) + dateShiftX + getEffectiveTextWidth(tv);
-                dateCenterY = (dLoc[1] - tv.getTranslationY()) + offsetYpx + (tv.getHeight() / 2f);
-            }
-
-            if (XposedInit.syncDateEnabled) {
-                if (!"ios8_synced_date".equals(tv.getTag())) {
-                    tv.setTag("ios8_synced_date");
-                    tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
-                }
-                if (tv.getCurrentTextColor() != liveColor) tv.setTextColor(liveColor);
-                if (tv.getPaint() != null && tv.getPaint().getColor() != liveColor) tv.getPaint().setColor(liveColor);
-                if (liveFont != null && tv.getTypeface() != liveFont) tv.setTypeface(liveFont);
-                if (tv.getAlpha() < 0.95f && tv.getAlpha() > 0.2f) tv.setAlpha(1.0f);
+dateCenterY = (dLoc[1] - tv.getTranslationY()) + offsetYpx + (tv.getHeight() / 2f);
+}
+if (XposedInit.syncDateEnabled) {
+if (!"ios8_synced_date".equals(tv.getTag())) {
+tv.setTag("ios8_synced_date");
+tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
+}
+if (tv.getCurrentTextColor() != liveColor) tv.setTextColor(liveColor);
+if (tv.getPaint() != null && tv.getPaint().getColor() != liveColor) tv.getPaint().setColor(liveColor);
+if (liveFont != null && tv.getTypeface() != liveFont) tv.setTypeface(liveFont);
+if (tv.getAlpha() < 0.95f && tv.getAlpha() > 0.2f) tv.setAlpha(1.0f);
 } else if ("ios8_synced_date".equals(tv.getTag())) {
 tv.setTag(null);
 }
@@ -216,6 +223,7 @@ tv.setTag(null);
 if (primaryDateTv != null && !activeIcons.isEmpty()) {
 float cursorX = dateRightX + gapDateToIcon;
 for (ImageView iv : activeIcons) {
+if (iv.isLayoutRequested()) continue;
 int[] loc = new int[2];
 iv.getLocationOnScreen(loc);
 float shiftX = cursorX - (loc[0] - iv.getTranslationX());
@@ -319,8 +327,9 @@ applyTranslation(v, 0f, 0f);
 }
 }
 private static void applyTranslation(View v, float targetX, float targetY) {
-if (Math.abs(v.getTranslationX() - targetX) > 0.5f) v.setTranslationX(targetX);
-if (Math.abs(v.getTranslationY() - targetY) > 0.5f) v.setTranslationY(targetY);
+// Порог 1.5px гасит микро-дрожание при перерисовке кадров
+if (Math.abs(v.getTranslationX() - targetX) > 1.5f) v.setTranslationX(targetX);
+if (Math.abs(v.getTranslationY() - targetY) > 1.5f) v.setTranslationY(targetY);
 }
 private static float getEffectiveTextWidth(TextView tv) {
 String textStr = tv.getText() != null ? tv.getText().toString() : "";
@@ -375,7 +384,8 @@ if (v == null || v == lockView || v.getVisibility() != View.VISIBLE || v.getAlph
 String resName = getResName(v);
 if (!resName.isEmpty() && (resName.contains("notification") || resName.contains("qs_") || resName.contains("quick_settings")
 || resName.contains("bouncer") || resName.contains("pin_") || resName.contains("password") || resName.contains("pattern")
-|| resName.contains("keyguard_message") || resName.contains("emergency") || resName.contains("volume"))) return;
+|| resName.contains("keyguard_message") || resName.contains("emergency") || resName.contains("volume")
+|| resName.contains("media") || resName.contains("album") || resName.contains("artist") || resName.contains("header_title"))) return;
 if (v instanceof TextView) {
 TextView tv = (TextView) v;
 if (tv.getText() != null && tv.getWidth() > 0 && tv.getText().toString().trim().length() > 1) textsOut.add(tv);
