@@ -51,8 +51,6 @@ data class AppStrings(
     val lsElementsCard: String,
     val syncDateTitle: String,
     val syncDateSub: String,
-    val dateWeightTitle: String,
-    val dateWeightAuto: String,
     val hideLockTitle: String,
     val hideLockSub: String,
     val sbLayoutCard: String,
@@ -91,8 +89,6 @@ val RuStrings = AppStrings(
     lsElementsCard = "Элементы экрана блокировки",
     syncDateTitle = "Синхронизация даты",
     syncDateSub = "Подгонять шрифт, толщину и цвет даты под главные часы",
-    dateWeightTitle = "Жирность текста даты",
-    dateWeightAuto = "Как у часов",
     hideLockTitle = "Скрыть значок замка",
     hideLockSub = "Убирает нижний значок блокировки без смещения уведомлений",
     sbLayoutCard = "Компоновка строки состояния",
@@ -131,8 +127,6 @@ val EnStrings = AppStrings(
     lsElementsCard = "Lock Screen Elements",
     syncDateTitle = "Sync Date Style",
     syncDateSub = "Match date font, weight and color with the main clock",
-    dateWeightTitle = "Date Font Weight",
-    dateWeightAuto = "Match Clock",
     hideLockTitle = "Hide Lock Icon",
     hideLockSub = "Hides the bottom lock icon without shifting notifications",
     sbLayoutCard = "Status Bar Layout",
@@ -341,13 +335,11 @@ fun MainScreen(
 fun LockscreenTab(prefs: SharedPreferences, context: Context) {
     val s = LocalStrings.current
     var syncDate by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_LS_SYNC_DATE, true)) }
-    var dateWeight by remember { mutableIntStateOf(prefs.getInt(Prefs.KEY_LS_DATE_WEIGHT, 0)) }
     var hideLock by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_LS_HIDE_LOCK, false)) }
     var alignment by remember { mutableIntStateOf(prefs.getInt(Prefs.KEY_LS_CLOCK_ALIGN, 0)) }
 
     fun saveAndNotify() {
         prefs.edit()
-            .putInt(Prefs.KEY_LS_DATE_WEIGHT, dateWeight)
             .putBoolean(Prefs.KEY_LS_SYNC_DATE, syncDate)
             .putBoolean(Prefs.KEY_LS_HIDE_LOCK, hideLock)
             .putInt(Prefs.KEY_LS_CLOCK_ALIGN, alignment)
@@ -402,40 +394,7 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
                     syncDate = it
                     saveAndNotify()
                 }
-            )
-                        if (syncDate) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = s.dateWeightTitle,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = if (dateWeight == 0) s.dateWeightAuto else dateWeight.toString(),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    val sliderStep = if (dateWeight == 0) 0f else ((dateWeight - 200) / 100f).coerceIn(1f, 6f)
-                    Slider(
-                        value = sliderStep,
-                        onValueChange = { step ->
-                            val rounded = kotlin.math.round(step).toInt()
-                            dateWeight = if (rounded == 0) 0 else (rounded * 100 + 200)
-                            saveAndNotify()
-                        },
-                        valueRange = 0f..6f,
-                        steps = 5
-                    )
-                }
-            }
+
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             SwitchPreferenceRow(
@@ -1041,7 +1000,6 @@ fun notifySystemUI(context: Context, prefs: SharedPreferences) {
 val intent = Intent(Prefs.ACTION_SETTINGS_CHANGED).apply {
 setPackage("com.android.systemui")
 putExtra(Prefs.KEY_LS_SYNC_DATE, prefs.getBoolean(Prefs.KEY_LS_SYNC_DATE, true))
-putExtra(Prefs.KEY_LS_DATE_WEIGHT, prefs.getInt(Prefs.KEY_LS_DATE_WEIGHT, 0))
 putExtra(Prefs.KEY_LS_HIDE_LOCK, prefs.getBoolean(Prefs.KEY_LS_HIDE_LOCK, false))
 putExtra(Prefs.KEY_LS_CLOCK_ALIGN, prefs.getInt(Prefs.KEY_LS_CLOCK_ALIGN, 0))
 putExtra(Prefs.KEY_SB_IOS8_STYLE, prefs.getBoolean(Prefs.KEY_SB_IOS8_STYLE, false))
