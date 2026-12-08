@@ -887,20 +887,21 @@ context.getSharedPreferences(Prefs.PREFS_NAME, Context.MODE_PRIVATE)
 }
 }
 fun notifySystemUI(context: Context, prefs: SharedPreferences) {
-val intent = Intent(Prefs.ACTION_SETTINGS_CHANGED).apply {
-setPackage("com.android.systemui")
-putExtra(Prefs.KEY_LS_SYNC_DATE, prefs.getBoolean(Prefs.KEY_LS_SYNC_DATE, true))
-putExtra(Prefs.KEY_LS_HIDE_LOCK, prefs.getBoolean(Prefs.KEY_LS_HIDE_LOCK, false))
-putExtra(Prefs.KEY_LS_CLOCK_ALIGN, prefs.getInt(Prefs.KEY_LS_CLOCK_ALIGN, 0))
-putExtra(Prefs.KEY_SB_IOS8_STYLE, prefs.getBoolean(Prefs.KEY_SB_IOS8_STYLE, false))
-putExtra(Prefs.KEY_DOCK_IOS16, prefs.getBoolean(Prefs.KEY_DOCK_IOS16, false))
-}
-context.sendBroadcast(intent)
-}
-fun restartSystemUI(context: Context, errorText: String) {
-    try {
-        Runtime.getRuntime().exec(arrayOf("su", "-c", "killall com.android.systemui"))
-    } catch (e: Exception) {
-        Toast.makeText(context, errorText, Toast.LENGTH_SHORT).show()
+    val targets = listOf(
+        "com.android.systemui",
+        "org.lineageos.trebuchet",
+        "com.android.launcher3",
+        "com.google.android.apps.nexuslauncher"
+    )
+    for (pkg in targets) {
+        val intent = Intent(Prefs.ACTION_SETTINGS_CHANGED).apply {
+            setPackage(pkg)
+            putExtra(Prefs.KEY_LS_SYNC_DATE, prefs.getBoolean(Prefs.KEY_LS_SYNC_DATE, true))
+            putExtra(Prefs.KEY_LS_HIDE_LOCK, prefs.getBoolean(Prefs.KEY_LS_HIDE_LOCK, false))
+            putExtra(Prefs.KEY_LS_CLOCK_ALIGN, prefs.getInt(Prefs.KEY_LS_CLOCK_ALIGN, 0))
+            putExtra(Prefs.KEY_SB_IOS8_STYLE, prefs.getBoolean(Prefs.KEY_SB_IOS8_STYLE, false))
+            putExtra(Prefs.KEY_DOCK_IOS16, prefs.getBoolean(Prefs.KEY_DOCK_IOS16, false))
+        }
+        context.sendBroadcast(intent)
     }
 }
