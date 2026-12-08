@@ -28,7 +28,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     public static volatile int clockAlign = 0;
     public static volatile boolean ios8StatusBarEnabled = false;
     public static volatile boolean iosDockEnabled = false;
-
+    public static volatile int dateFontWeight = 0;
     private static volatile boolean receiverRegistered = false;
 
     public static void reloadPrefs() {
@@ -39,6 +39,7 @@ public class XposedInit implements IXposedHookLoadPackage {
             syncDateEnabled = prefs.getBoolean("ls_sync_date", true);
             hideLockEnabled = prefs.getBoolean("ls_hide_lock", false);
             clockAlign = prefs.getInt("ls_clock_align", 0);
+            dateFontWeight = prefs.getInt("ls_date_weight", 0);
             ios8StatusBarEnabled = prefs.getBoolean("sb_ios8_style", false);
             iosDockEnabled = prefs.getBoolean("dock_ios16", false);
         } catch (Throwable ignored) {
