@@ -41,6 +41,8 @@ public class UiHooks {
     private static final List<WeakReference<ImageView>> dateIconRefs = new ArrayList<>();
     private static volatile WeakReference<View> lockRef = new WeakReference<>(null);
     private static volatile WeakReference<View> sbClockRef = new WeakReference<>(null);
+    private static final android.util.SparseArray<String> NAME_CACHE = new android.util.SparseArray<>();
+    private static final java.util.HashMap<String, Integer> ID_CACHE = new java.util.HashMap<>();
     private static volatile WeakReference<View> sbLeftRef = new WeakReference<>(null);
     private static volatile WeakReference<View> sbWifiRef = new WeakReference<>(null);
 
@@ -55,9 +57,12 @@ public class UiHooks {
                     int.class,
                     new XC_MethodHook() {
                         @Override
-                        protected void afterHookedMethod(MethodHookParam param) {
-                            param.setResult(IOS_EASE_OUT);
-                        }
+                       protected void afterHookedMethod(MethodHookParam param) {
+    Object r = param.getResult();
+    if (r instanceof android.view.animation.LinearInterpolator
+            || r instanceof android.view.animation.CycleInterpolator) return;
+    param.setResult(IOS_EASE_OUT);
+}
                     }
             );
         } catch (Throwable ignored) {}
@@ -487,19 +492,31 @@ return (maxW > 0f && maxW < tv.getWidth()) ? maxW : tv.getWidth();
 }
 
 private static String getResName(View v) {
-int id = v.getId();
-if (id == View.NO_ID || id <= 0) return "";
-try {
-return v.getResources().getResourceEntryName(id);
-} catch (Throwable ignored) {
-return "";
+    int id = v.getId();
+    if (id == View.NO_ID || id <= 0) return "";
+    String n = NAME_CACHE.get(id);
+    if (n == null) {
+        try {
+            n = v.getResources().getResourceEntryName(id).toLowerCase(java.util.Locale.ROOT);
+        } catch (Throwable ignored) {
+            n = "";
+        }
+        NAME_CACHE.put(id, n);
+    }
+    return n;
 }
-}
+
 private static View findViewByResName(View root, String resName) {
-if (root == null) return null;
-int id = root.getContext().getResources().getIdentifier(resName, "id", root.getContext().getPackageName());
-return id != 0 ? root.findViewById(id) : null;
+    if (root == null) return null;
+    Integer id = ID_CACHE.get(resName);
+    if (id == null) {
+        Context c = root.getContext();
+        id = c.getResources().getIdentifier(resName, "id", c.getPackageName());
+        ID_CACHE.put(resName, id);
+    }
+    return id != 0 ? root.findViewById(id) : null;
 }
+
 private static int resolveLiveClockColor(Context ctx, int rawColor) {
 int r = Color.red(rawColor), g = Color.green(rawColor), b = Color.blue(rawColor);
 if (Math.abs(r - g) < 6 && Math.abs(g - b) < 6 && r < 230) {
