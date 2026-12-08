@@ -905,3 +905,11 @@ fun notifySystemUI(context: Context, prefs: SharedPreferences) {
         context.sendBroadcast(intent)
     }
 }
+
+fun restartSystemUI(context: Context, errorText: String) {
+    try {
+        Runtime.getRuntime().exec(arrayOf("su", "-c", "killall com.android.systemui"))
+    } catch (e: Exception) {
+        Toast.makeText(context, errorText, Toast.LENGTH_SHORT).show()
+    }
+}
