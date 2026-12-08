@@ -25,7 +25,6 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     public static volatile boolean syncDateEnabled = true;
     public static volatile boolean hideLockEnabled = false;
-    public static volatile int dateFontWeight = 0;
     public static volatile int clockAlign = 0;
     public static volatile boolean ios8StatusBarEnabled = false;
     public static volatile boolean iosDockEnabled = false;
@@ -38,7 +37,6 @@ public class XposedInit implements IXposedHookLoadPackage {
             prefs.makeWorldReadable();
             prefs.reload();
             syncDateEnabled = prefs.getBoolean("ls_sync_date", true);
-            dateFontWeight = prefs.getInt("ls_date_weight", 0);
             hideLockEnabled = prefs.getBoolean("ls_hide_lock", false);
             clockAlign = prefs.getInt("ls_clock_align", 0);
             ios8StatusBarEnabled = prefs.getBoolean("sb_ios8_style", false);
@@ -114,7 +112,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         TextView tv = (TextView) param.thisObject;
                         if (syncDateEnabled && "ios8_synced_date".equals(tv.getTag()) && UiHooks.currentClockFont != null) {
                             if (param.args.length >= 1) {
-                               param.args[0] = UiHooks.resolveDateTypeface(UiHooks.currentClockFont);
+                               param.args[0] = UiHooks.currentClockFont;
                             }
                         }
                     }
@@ -151,7 +149,6 @@ public class XposedInit implements IXposedHookLoadPackage {
                 public void onReceive(Context c, Intent intent) {
                     if (intent != null && intent.hasExtra("ls_clock_align")) {
                         syncDateEnabled = intent.getBooleanExtra("ls_sync_date", syncDateEnabled);
-                        dateFontWeight = intent.getIntExtra("ls_date_weight", dateFontWeight);
                         hideLockEnabled = intent.getBooleanExtra("ls_hide_lock", hideLockEnabled);
                         clockAlign = intent.getIntExtra("ls_clock_align", clockAlign);
                         ios8StatusBarEnabled = intent.getBooleanExtra("sb_ios8_style", ios8StatusBarEnabled);
