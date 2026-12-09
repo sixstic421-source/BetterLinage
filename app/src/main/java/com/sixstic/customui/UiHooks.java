@@ -30,17 +30,6 @@ public class UiHooks {
 
     public static volatile int currentClockColor = Color.TRANSPARENT;
     public static volatile Typeface currentClockFont = null;
-
-    // Р РµР°Р»СЊРЅС‹Рµ РІС‹С‡РёСЃР»РµРЅРЅС‹Рµ СЃРґРІРёРіРё (СЃ СѓС‡С‘С‚РѕРј РїР»Р°РІРЅРѕРіРѕ РїРµСЂРµС…РѕРґР° РЅР° AOD)
-    public static volatile float effectiveClockShiftX = 0f;
-    public static volatile float effectiveDateShiftX = 0f;
-
-    // РЎРёСЃС‚РµРјРЅС‹Рµ СЃРґРІРёРіРё Р·Р°С‰РёС‚С‹ РѕС‚ РІС‹РіРѕСЂР°РЅРёСЏ (Burn-In) РЅР° AOD
-    public static volatile float systemClockBurnInX = 0f;
-    public static volatile float systemDateBurnInX = 0f;
-    public static volatile boolean isInternalTranslation = false;
-
-    // РЎРѕСЃС‚РѕСЏРЅРёРµ AOD (0.0f = РѕР±С‹С‡РЅС‹Р№ Р»РѕРєСЃРєСЂРёРЅ, 1.0f = РїРѕР»РЅС‹Р№ AOD)
     public static volatile float dozeAmount = 0f;
 
     private static final Interpolator IOS_EASE_OUT = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
@@ -76,16 +65,11 @@ public class UiHooks {
         } catch (Throwable ignored) {}
     }
 
-    /**
-     * РўРѕС‡РµС‡РЅС‹Рµ С…СѓРєРё РїРѕРґ Android 17 (FlexClockTextView + KeyguardSliceView + AOD State).
-     */
     public static void hookDozeState(ClassLoader cl) {
-        // 1. РќР°С…РѕРґРёРј СЂРµР°Р»СЊРЅС‹Р№ РєР»Р°СЃСЃ РєРѕРЅС‚СЂРѕР»Р»РµСЂР° Doze/AOD РІ Android 17
         String[] dozeClasses = new String[]{
                 "com.android.systemui.statusbar.SysuiStatusBarStateController",
                 "com.android.systemui.statusbar.StatusBarStateControllerImpl",
-                "com.android.systemui.statusbar.phone.StatusBarStateControllerImpl",
-                "com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor"
+                "com.android.systemui.statusbar.phone.StatusBarStateControllerImpl"
         };
         for (String clsName : dozeClasses) {
             try {
@@ -105,7 +89,6 @@ public class UiHooks {
             } catch (Throwable ignored) {}
         }
 
-        // 2. РҐСѓРєР°РµРј FlexClockTextView.onMeasure / setTextSize, С‡С‚РѕР±С‹ РѕС‚Р»Р°РІР»РёРІР°С‚СЊ РїРµСЂРµС…РѕРґ РІ AOD РїРѕ С€СЂРёС„С‚Сѓ/РјР°СЃС€С‚Р°Р±Сѓ
         try {
             Class<?> flexClockCls = XposedHelpers.findClass(
                     "com.android.systemui.shared.clocks.view.FlexClockTextView", cl);
@@ -138,8 +121,7 @@ public class UiHooks {
         if ("bl_attached".equals(root.getTag())) return;
         root.setTag("bl_attached");
 
-        // РРіРЅРѕСЂРёСЂСѓРµРј РѕС‚РґРµР»СЊРЅРѕРµ РѕРєРЅРѕ StatusBarWindowView вЂ” СЂР°Р±РѕС‚Р°РµРј РўРћР›Р¬РљРћ СЃ NotificationShadeWindowView (legacy_window_root)
-        String rootName = getResName(root);
+        // РРіРЅРѕСЂРёСЂСѓРµРј РѕС‚РґРµР»СЊРЅРѕРµ РѕРєРЅРѕ StatusBarWindowView вЂ” СЂР°Р±РѕС‚Р°РµРј РўРћР›Р¬РљРћ СЃ NotificationShadeWindowView
         if (root.getClass().getName().contains("StatusBarWindowView")) {
             return;
         }
@@ -171,16 +153,14 @@ public class UiHooks {
 
                 int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
 
-                // РћРїСЂРµРґРµР»СЏРµРј СЂРµР°Р»СЊРЅС‹Р№ AOD РЅР° FlexClockTextView:
-                // РќР° AOD FlexClockTextView Р»РёР±Рѕ РїРѕР»СѓС‡Р°РµС‚ dozeAmount > 0, Р»РёР±Рѕ СѓРјРµРЅСЊС€Р°РµС‚ scaleX,
-                // Р»РёР±Рѕ РµРіРѕ СЂРѕРґРёС‚РµР»СЊ KeyguardRootView СѓС…РѕРґРёС‚ РІ С‚РµРјРЅС‹Р№ СЂРµР¶РёРј (alpha/doze)
+                // РџСЂРѕРІРµСЂСЏРµРј РїРµСЂРµС…РѕРґ РІ AOD (РєРѕРіРґР° СЌРєСЂР°РЅ РіР°СЃРЅРµС‚, С‡Р°СЃС‹ РїР»Р°РІРЅРѕ РІРѕР·РІСЂР°С‰Р°СЋС‚СЃСЏ РІ СЃС‚Р°РЅРґР°СЂС‚РЅРѕРµ РїРѕР»РѕР¶РµРЅРёРµ AOD)
                 float effectiveDoze = dozeAmount;
                 if (effectiveDoze <= 0.01f) {
-                    if (clockTv.getScaleX() < 0.96f || clockTv.getScaleY() < 0.96f) {
+                    if (clockTv.getScaleX() < 0.97f || clockTv.getScaleY() < 0.97f) {
                         effectiveDoze = 1.0f;
                     } else if (clockTv.getParent() instanceof View) {
                         View p = (View) clockTv.getParent();
-                        if (p.getScaleX() < 0.96f || p.getAlpha() < 0.85f) {
+                        if (p.getScaleX() < 0.97f || p.getAlpha() < 0.85f) {
                             effectiveDoze = 1.0f;
                         }
                     }
@@ -188,8 +168,6 @@ public class UiHooks {
                 float aodFactor = Math.max(0f, Math.min(1f, 1f - effectiveDoze));
 
                 // 1. Р§РђРЎР« (FlexClockTextView):
-                // Р’РђР–РќРћ: РёР· Р»РѕРіР° РІРёРґРЅРѕ, С‡С‚Рѕ getWidth() Сѓ FlexClockTextView = 678px (РІРµСЃСЊ РєРѕРЅС‚РµР№РЅРµСЂ С‡Р°СЃРѕРІ),
-                // Р° СЃР°Рј С‚РµРєСЃС‚ (12:42) РјРѕР¶РµС‚ Р±С‹С‚СЊ СѓР¶Рµ! РџРѕСЌС‚РѕРјСѓ СЃС‡РёС‚Р°РµРј СЂРµР°Р»СЊРЅСѓСЋ С€РёСЂРёРЅСѓ РіР»РёС„РѕРІ:
                 float clockGlyphWidth = measureGlyphWidth(clockTv);
                 int[] cLoc = new int[2];
                 clockTv.getLocationOnScreen(cLoc);
@@ -199,7 +177,7 @@ public class UiHooks {
                     return true;
                 }
 
-                // РЎРјРµС‰РµРЅРёРµ С‚РµРєСЃС‚Р° РІРЅСѓС‚СЂРё СЃР°РјРѕРіРѕ FlexClockTextView (РµСЃР»Рё РєРѕРЅС‚РµР№РЅРµСЂ С€РёСЂРµ С‚РµРєСЃС‚Р° Рё С†РµРЅС‚СЂРёСЂРѕРІР°РЅ)
+                // РЎРјРµС‰РµРЅРёРµ С†РёС„СЂ РІРЅСѓС‚СЂРё СЃР°РјРѕРіРѕ FlexClockTextView
                 float internalClockOffset = Math.max(0f, (clockTv.getWidth() - clockGlyphWidth) / 2f);
 
                 float desiredClockVisualLeft;
@@ -211,16 +189,18 @@ public class UiHooks {
                     desiredClockVisualLeft = sidePaddingPx;
                 }
 
-                // Р¦РµР»РµРІР°СЏ РєРѕРѕСЂРґРёРЅР°С‚Р° Р»РµРІРѕРіРѕ РєСЂР°СЏ View С‚Р°Рє, С‡С‚РѕР±С‹ РІРёР·СѓР°Р»СЊРЅС‹Рµ С†РёС„СЂС‹ РІСЃС‚Р°Р»Рё СЂРѕРІРЅРѕ РІ desiredClockVisualLeft
                 float targetClockViewLeft = desiredClockVisualLeft - internalClockOffset;
-                float rawClockShift = (targetClockViewLeft - clockBaseLeft) * aodFactor;
-                effectiveClockShiftX = rawClockShift;
+                float clockShiftX = (targetClockViewLeft - clockBaseLeft) * aodFactor;
 
                 clockTv.setTag("ios8_main_clock");
-                // Р¤РРљРЎ Р‘РђР“Рђ #1 РР— Р›РћР“Рђ: РЅРµ РїР»СЋСЃСѓРµРј systemClockBurnInX РєРѕРіРґР° aodFactor == 1 (РЅРµ AOD),
-                // РёРЅР°С‡Рµ СЃРѕР±СЃС‚РІРµРЅРЅС‹Р№ СЃРґРІРёРі РІ С…СѓРєРµ setTranslationX РЅР°РєР°РїР»РёРІР°РµС‚СЃСЏ РІРґРІРѕРµ (burnIn=599 -> tx=1197)!
-                float appliedClockTx = (aodFactor < 0.99f) ? (systemClockBurnInX + rawClockShift) : rawClockShift;
-                setSafeTranslationX(clockTv, appliedClockTx);
+                // РўРѕР»СЊРєРѕ РЅР° Р°РєС‚РёРІРЅРѕРј Р»РѕРєСЃРєСЂРёРЅРµ (aodFactor > 0.05) РїСЂРёРјРµРЅСЏРµРј РЅР°С€Рµ СЃРјРµС‰РµРЅРёРµ;
+                // РЅР° РїРѕР»РЅРѕРј AOD (aodFactor <= 0.05) РЅРµ РјРµС€Р°РµРј СЃРёСЃС‚РµРјРЅРѕР№ Р·Р°С‰РёС‚Рµ РѕС‚ РІС‹РіРѕСЂР°РЅРёСЏ (burn-in)
+                if (aodFactor > 0.05f) {
+                    applyTranslationX(clockTv, clockShiftX);
+                }
+
+                // Р РµР°Р»СЊРЅР°СЏ С‚РµРєСѓС‰Р°СЏ Р»РµРІР°СЏ РіСЂР°РЅРёС†Р° С†РёС„СЂ С‡Р°СЃРѕРІ (РґР°Р¶Рµ РІРѕ РІСЂРµРјСЏ РїР»Р°РІРЅРѕР№ Р°РЅРёРјР°С†РёРё РїРµСЂРµС…РѕРґР° AOD <-> Lockscreen!)
+                float actualClockVisualLeft = clockBaseLeft + clockTv.getTranslationX() + internalClockOffset;
 
                 int paintColor = (clockTv.getPaint() != null) ? clockTv.getPaint().getColor() : clockTv.getCurrentTextColor();
                 int liveColor = resolveLiveClockColor(context, paintColor);
@@ -230,22 +210,20 @@ public class UiHooks {
                 if (liveFont != null) currentClockFont = liveFont;
 
                 // 2. Р”РђРўРђ (KeyguardSliceView$KeyguardSliceTextView):
-                // Р¤РРљРЎ Р‘РђР“Рђ #2 РР— Р›РћР“Рђ: РїСЂРё СЃРјРµРЅРµ С‚СЂРµРєР° С€РёСЂРёРЅСѓ (w) Р°РЅРёРјРёСЂСѓРµС‚ СЂРѕРґРёС‚РµР»СЊ KeyguardSliceView$Row,
-                // РїРѕСЌС‚РѕРјСѓ dateTv.getWidth() РїР»Р°РІР°РµС‚ 272 -> 309px!
-                // Р‘РµСЂС‘Рј STATIC С€РёСЂРёРЅСѓ СЃС‚СЂРѕРєРё С‡РµСЂРµР· Paint.measureText(text), РєРѕС‚РѕСЂР°СЏ РќР• Р·Р°РІРёСЃРёС‚ РѕС‚ Р°РЅРёРјР°С†РёРё РїР»РµРµСЂР°!
-                syncDateAndIcons(dateTv, desiredClockVisualLeft, clockGlyphWidth, aodFactor, screenWidth, liveColor, liveFont);
+                syncDateAndIcons(dateTv, actualClockVisualLeft, clockGlyphWidth, aodFactor, screenWidth, liveColor, liveFont);
                 return true;
             }
         });
     }
 
     private static void syncDateAndIcons(TextView primaryDate,
-                                         float desiredClockVisualLeft,
+                                         float actualClockVisualLeft,
                                          float clockGlyphWidth,
                                          float aodFactor,
                                          int screenWidth,
                                          int liveColor,
                                          Typeface liveFont) {
+        // РЎРєСЂС‹РІР°РµРј РІСЃРµ РѕС‚РґРµР»СЊРЅС‹Рµ ImageView РІ РѕР±Р»Р°СЃС‚Рё РґР°С‚С‹
         for (WeakReference<ImageView> ref : dateIconRefs) {
             ImageView iv = ref.get();
             if (iv != null && iv.getVisibility() != View.GONE) {
@@ -254,6 +232,7 @@ public class UiHooks {
             }
         }
 
+        // РЎРєСЂС‹РІР°РµРј РІСЃРµ СЃРѕСЃРµРґРЅРёРµ TextView РІ СЃС‚СЂРѕРєРµ РґР°С‚С‹ (РЅР°РїСЂРёРјРµСЂ, С‚РµРєСЃС‚ Р±СѓРґРёР»СЊРЅРёРєР° РёР»Рё Р»РёС€РЅРёРµ СЃР»РѕС‚С‹)
         for (WeakReference<TextView> ref : extraDateTexts) {
             TextView extra = ref.get();
             if (extra != null && extra != primaryDate && extra.getVisibility() != View.GONE) {
@@ -266,7 +245,17 @@ public class UiHooks {
             return;
         }
 
-        // РџСЂРёРјРµРЅСЏРµРј С€СЂРёС„С‚ Р”Рћ РёР·РјРµСЂРµРЅРёСЏ С€РёСЂРёРЅС‹ С‚РµРєСЃС‚Р°, С‡С‚РѕР±С‹ measureText РІРµСЂРЅСѓР» С‚РѕС‡РЅС‹Р№ СЂР°Р·РјРµСЂ!
+        // РћС‚РєР»СЋС‡Р°РµРј РѕР±СЂРµР·РєСѓ РїРѕ РіСЂР°РЅРёС†Р°Рј СЂРѕРґРёС‚РµР»РµР№ (KeyguardSliceView$Row / KeyguardSliceView),
+        // С‡С‚РѕР±С‹ Р±СѓРєРІС‹ 'Wed, Dec 9' РќРРљРћР“Р”Рђ РЅРµ СЃСЂРµР·Р°Р»РёСЃСЊ РїСЂРё СЃРґРІРёРіРµ РІР»РµРІРѕ РёР»Рё РІРїСЂР°РІРѕ!
+        disableParentClipping(primaryDate);
+
+        // РЈР±РёСЂР°РµРј РІСЃС‚СЂРѕРµРЅРЅСѓСЋ РёРєРѕРЅРєСѓ DND (вЉ–) / Р±СѓРґРёР»СЊРЅРёРєР° (CompoundDrawable) РёР· С‚РµРєСЃС‚Р° РґР°С‚С‹
+        if (primaryDate.getCompoundDrawablesRelative()[0] != null || primaryDate.getCompoundDrawables()[0] != null) {
+            primaryDate.setCompoundDrawablesRelative(null, null, null, null);
+            primaryDate.setCompoundDrawables(null, null, null, null);
+            primaryDate.setCompoundDrawablePadding(0);
+        }
+
         if (XposedInit.syncDateEnabled) {
             if (!"ios8_synced_date".equals(primaryDate.getTag())) {
                 primaryDate.setTag("ios8_synced_date");
@@ -289,7 +278,7 @@ public class UiHooks {
             primaryDate.setTag(null);
         }
 
-        // РЎС‚Р°С‚РёС‡РµСЃРєР°СЏ С€РёСЂРёРЅР° С‚РµРєСЃС‚Р° РґР°С‚С‹ РїРѕ РіР»РёС„Р°Рј (РќР• РїСЂС‹РіР°РµС‚ РїСЂРё Р°РЅРёРјР°С†РёРё С€РёСЂРёРЅС‹ KeyguardSliceView$Row!)
+        // РР·РјРµСЂСЏРµРј С‡РёСЃС‚СѓСЋ С€РёСЂРёРЅСѓ РіР»РёС„РѕРІ С‚РµРєСЃС‚Р° (РЅРµ Р·Р°РІРёСЃРёС‚ РѕС‚ Р°РЅРёРјР°С†РёРё С€РёСЂРёРЅС‹ KeyguardSliceView$Row РїСЂРё СЃРјРµРЅРµ С‚СЂРµРєР°)
         float staticDateTextWidth = measureGlyphWidth(primaryDate);
         if (staticDateTextWidth <= 0f) return;
 
@@ -298,44 +287,44 @@ public class UiHooks {
         float dateBaseLeft = dLoc[0] - primaryDate.getTranslationX();
         if (dateBaseLeft < -screenWidth || dateBaseLeft > screenWidth * 2f) return;
 
-        // РЈС‡РёС‚С‹РІР°РµРј, РєР°Рє С‚РµРєСЃС‚ РІС‹СЂРѕРІРЅРµРЅ РІРЅСѓС‚СЂРё СЃР°РјРѕРіРѕ KeyguardSliceTextView (РѕР±С‹С‡РЅРѕ СЃР»РµРІР° СЃ paddingStart)
         float paddingLeft = primaryDate.getCompoundPaddingLeft();
-        float visualDateOffset = paddingLeft;
 
+        // РџСЂРёРІСЏР·С‹РІР°РµРј РґР°С‚Сѓ СЃС‚СЂРѕРіРѕ Рє С„Р°РєС‚РёС‡РµСЃРєРѕР№ РїРѕР·РёС†РёРё С‡Р°СЃРѕРІ (РµРґРёРЅС‹Рј Р±Р»РѕРєРѕРј Рё РЅР° Р»РѕРєСЃРєСЂРёРЅРµ, Рё РїСЂРё РІС‹С…РѕРґРµ РёР· AOD)
         float desiredDateVisualLeft;
-        if (XposedInit.clockAlign == 1) {
-            desiredDateVisualLeft = (screenWidth - staticDateTextWidth) / 2f;
+        if (XposedInit.clockAlign == 1 || aodFactor <= 0.05f) {
+            desiredDateVisualLeft = actualClockVisualLeft + (clockGlyphWidth - staticDateTextWidth) / 2f;
         } else if (XposedInit.clockAlign == 2) {
-            // РџСЂР°РІС‹Р№ РєСЂР°Р№ С‚РµРєСЃС‚Р° РґР°С‚С‹ СЃС‚СЂРѕРіРѕ РїРѕРґ РїСЂР°РІС‹Рј РєСЂР°РµРј С†РёС„СЂ С‡Р°СЃРѕРІ!
-            desiredDateVisualLeft = (desiredClockVisualLeft + clockGlyphWidth) - staticDateTextWidth;
+            desiredDateVisualLeft = (actualClockVisualLeft + clockGlyphWidth) - staticDateTextWidth;
         } else {
-            // Р›РµРІС‹Р№ РєСЂР°Р№ С‚РµРєСЃС‚Р° РґР°С‚С‹ СЃС‚СЂРѕРіРѕ РїРѕРґ Р»РµРІС‹Рј РєСЂР°РµРј С†РёС„СЂ С‡Р°СЃРѕРІ!
-            desiredDateVisualLeft = desiredClockVisualLeft;
+            desiredDateVisualLeft = actualClockVisualLeft;
         }
 
-        float targetDateViewLeft = desiredDateVisualLeft - visualDateOffset;
-        float rawDateShift = (targetDateViewLeft - dateBaseLeft) * aodFactor;
-        effectiveDateShiftX = rawDateShift;
+        float targetDateViewLeft = desiredDateVisualLeft - paddingLeft;
+        float dateShiftX = targetDateViewLeft - dateBaseLeft;
 
-        float appliedDateTx = (aodFactor < 0.99f) ? (systemDateBurnInX + rawDateShift) : rawDateShift;
-        setSafeTranslationX(primaryDate, appliedDateTx);
+        if (aodFactor > 0.05f) {
+            applyTranslationX(primaryDate, dateShiftX);
+        }
     }
 
-    private static void setSafeTranslationX(View v, float targetX) {
+    private static void disableParentClipping(View v) {
+        ViewParent p = v.getParent();
+        int depth = 0;
+        while (p instanceof ViewGroup && depth < 4) {
+            ViewGroup vg = (ViewGroup) p;
+            if (vg.getClipChildren()) vg.setClipChildren(false);
+            if (vg.getClipToPadding()) vg.setClipToPadding(false);
+            p = vg.getParent();
+            depth++;
+        }
+    }
+
+    private static void applyTranslationX(View v, float targetX) {
         if (Math.abs(v.getTranslationX() - targetX) > 0.25f) {
-            isInternalTranslation = true;
-            try {
-                v.setTranslationX(targetX);
-            } finally {
-                isInternalTranslation = false;
-            }
+            v.setTranslationX(targetX);
         }
     }
 
-    /**
-     * РР·РјРµСЂСЏРµС‚ С‡РёСЃС‚СѓСЋ С€РёСЂРёРЅСѓ РіР»РёС„РѕРІ С‚РµРєСЃС‚Р° С‡РµСЂРµР· Paint.measureText,
-     * РёРіРЅРѕСЂРёСЂСѓСЏ РїР»Р°РІР°СЋС‰СѓСЋ С€РёСЂРёРЅСѓ РєРѕРЅС‚РµР№РЅРµСЂР° View РїСЂРё Р°РЅРёРјР°С†РёРё РјРµРґРёР°РїР»РµРµСЂР°.
-     */
     private static float measureGlyphWidth(TextView tv) {
         if (tv == null) return 0f;
         CharSequence cs = tv.getText();
@@ -408,7 +397,7 @@ public class UiHooks {
             foundClock.getLocationOnScreen(cLoc);
             float clockBaseY = cLoc[1] - foundClock.getTranslationY();
             float clockBottomY = clockBaseY + foundClock.getHeight();
-            float maxDateY = clockBottomY + (55f * density);
+            float maxDateY = clockBottomY + (60f * density);
 
             TextView bestDate = null;
             TextView fallbackDate = null;
@@ -451,8 +440,8 @@ public class UiHooks {
                 iv.getLocationOnScreen(loc);
                 float baseTopY = loc[1] - iv.getTranslationY();
                 if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 25f * density) && baseTopY <= maxDateY
-                        && iv.getWidth() > 0 && iv.getWidth() < (32f * density)
-                        && iv.getHeight() > 0 && iv.getHeight() < (32f * density)) {
+                        && iv.getWidth() > 0 && iv.getWidth() < (36f * density)
+                        && iv.getHeight() > 0 && iv.getHeight() < (36f * density)) {
                     dateIconRefs.add(new WeakReference<>(iv));
                 }
             }
