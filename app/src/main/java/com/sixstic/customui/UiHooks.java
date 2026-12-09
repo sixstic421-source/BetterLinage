@@ -81,31 +81,18 @@ public class UiHooks {
         } catch (Throwable ignored) {}
     }
 
-    /**
-     * РҐСѓРєР°РµРј СЃС‚Р°С‚СѓСЃ AOD (Doze) РІ Android 17 SystemUI, С‡С‚РѕР±С‹ РЅР° AOD С‡Р°СЃС‹ Рё РґР°С‚Р°
-     * РїР»Р°РІРЅРѕ РІРѕР·РІСЂР°С‰Р°Р»РёСЃСЊ РІ С†РµРЅС‚СЂ Рё РЅРµ Р»РѕРјР°Р»РёСЃСЊ РѕС‚ Burn-in СЃРґРІРёРіРѕРІ.
-     */
     public static void hookDozeState(ClassLoader cl) {
-        String[] candidates = new String[]{
-                "com.android.systemui.statusbar.StatusBarStateControllerImpl",
-                "com.android.systemui.doze.DozeTriggers",
-                "com.android.systemui.keyguard.KeyguardViewMediator"
-        };
-        for (String clsName : candidates) {
-            try {
-                Class<?> cls = XposedHelpers.findClass(clsName, cl);
-                if (clsName.endsWith("StatusBarStateControllerImpl")) {
-                    XposedBridge.hookAllMethods(cls, "setDozeAmountInternal", new XC_MethodHook() {
-                        @Override
-                        protected void beforeHookedMethod(MethodHookParam param) {
-                            if (param.args.length > 0 && param.args[0] instanceof Float) {
-                                dozeAmount = (Float) param.args[0];
-                            }
-                        }
-                    });
+        try {
+            Class<?> cls = XposedHelpers.findClass("com.android.systemui.statusbar.StatusBarStateControllerImpl", cl);
+            XposedBridge.hookAllMethods(cls, "setDozeAmountInternal", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.args.length > 0 && param.args[0] instanceof Float) {
+                        dozeAmount = (Float) param.args[0];
+                    }
                 }
-            } catch (Throwable ignored) {}
-        }
+            });
+        } catch (Throwable ignored) {}
     }
 
     public static Typeface resolveDateTypeface(Typeface baseFont) {
@@ -121,14 +108,14 @@ public class UiHooks {
         lastScanMs = 0L;
     }
 
-    public static void attachOptimizedSystemUi(final ViewGroup root, final ClassLoader cl) {
+    public static void attachOptimizedSystemUi(final ViewGroup root) {
         if (root == null || !"com.android.systemui".equals(root.getContext().getPackageName())) return;
         if ("bl_attached".equals(root.getTag())) return;
         root.setTag("bl_attached");
 
         final Context context = root.getContext();
         final float density = context.getResources().getDisplayMetrics().density;
-        final float minClockSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 24f, context.getResources().getDisplayMetrics());
+        final float minClockSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 22f, context.getResources().getDisplayMetrics());
         final float statusBarLimitPx = 44f * density;
         final float sidePaddingPx = 24f * density;
 
@@ -142,16 +129,14 @@ public class UiHooks {
                 boolean needRescan = (clockTv == null || !clockTv.isAttachedToWindow())
                         || (dateTv == null || !dateTv.isAttachedToWindow());
 
-                // РЎРєР°РЅРёСЂСѓРµРј РґРµСЂРµРІРѕ СЂРµР¶Рµ Рё РўРћР›Р¬РљРћ РµСЃР»Рё СЌР»РµРјРµРЅС‚С‹ СЂРµР°Р»СЊРЅРѕ РїРѕС‚РµСЂСЏРЅС‹ РёР»Рё СЂР°Р· РІ 600 РјСЃ
-                // РќРµ РїРµСЂРµСЃРєР°РЅРёСЂСѓРµРј РїСЂРё СЃРјРµРЅРµ С‚СЂРµРєР° РІ РїР»РµРµСЂРµ!
-                if ((needRescan && now - lastScanMs > 120L) || (now - lastScanMs > 600L)) {
+                if ((needRescan && now - lastScanMs > 120L) || (now - lastScanMs > 500L)) {
                     lastScanMs = now;
                     scanKeyguardAndStatusBar(root, context, density, minClockSizePx, statusBarLimitPx);
                     clockTv = clockRef.get();
                     dateTv = primaryDateRef.get();
                 }
 
-                updateStatusBarFast(root.getWidth(), density);
+                updateStatusBarFast(root, root.getWidth(), density);
 
                 View lockView = lockRef.get();
                 if (lockView != null) applyLockState(lockView);
@@ -160,16 +145,13 @@ public class UiHooks {
 
                 int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
 
-                // РћРїСЂРµРґРµР»СЏРµРј РєРѕСЌС„С„РёС†РёРµРЅС‚ AOD: РµСЃР»Рё СЃРёСЃС‚РµРјР° РІ AOD (dozeAmount > 0 РёР»Рё С‡Р°СЃС‹ СѓРјРµРЅСЊС€РµРЅС‹ СЃРєРµР№Р»РѕРј AOD)
+                // РџСЂРѕРІРµСЂСЏРµРј AOD (dozeAmount РёР»Рё СѓРјРµРЅСЊС€РµРЅРЅС‹Р№ СЃРєРµР№Р» С‡Р°СЃРѕРІ РЅР° AOD)
                 float effectiveDoze = dozeAmount;
                 if (effectiveDoze <= 0.01f && clockTv.getScaleX() < 0.96f) {
-                    // Р¤РѕР»Р»Р±СЌРє РґР»СЏ Android 17 Flexiglass AOD, РµСЃР»Рё StatusBarStateController РЅРµ РІС‹Р·РІР°Р»СЃСЏ
                     effectiveDoze = 1.0f;
                 }
-                // РќР° AOD (effectiveDoze -> 1.0) РїР»Р°РІРЅРѕ СѓРІРѕРґРёРј РєР°СЃС‚РѕРјРЅС‹Р№ СЃРґРІРёРі РІ 0 (РёРґРµР°Р»СЊРЅС‹Р№ С†РµРЅС‚СЂ AOD)
                 float aodFactor = Math.max(0f, Math.min(1f, 1f - effectiveDoze));
 
-                // 1. Р’С‹С‡РёСЃР»СЏРµРј Р±Р°Р·РѕРІС‹Р№ (РЅРµС‚СЂРѕРЅСѓС‚С‹Р№) Р»РµРІС‹Р№ РєСЂР°Р№ С‡Р°СЃРѕРІ Р±РµР· РЅР°С€РёС… С‚СЂР°РЅСЃР»СЏС†РёР№
                 int[] cLoc = new int[2];
                 clockTv.getLocationOnScreen(cLoc);
                 float clockCurrentX = clockTv.getTranslationX();
@@ -193,10 +175,8 @@ public class UiHooks {
                 effectiveClockShiftX = rawClockShift;
 
                 clockTv.setTag("ios8_main_clock");
-                // Р’РђР–РќРћ: РќРµ РјРµРЅСЏРµРј Gravity Сѓ clockTv! РњРµРЅСЏРµРј С‚РѕР»СЊРєРѕ translationX СЃ СЃРѕС…СЂР°РЅРµРЅРёРµРј BurnIn
                 setSafeTranslationX(clockTv, systemClockBurnInX + rawClockShift);
 
-                // 2. РџРѕР»СѓС‡Р°РµРј Р°РєС‚СѓР°Р»СЊРЅС‹Р№ С†РІРµС‚ Рё С€СЂРёС„С‚ С‡Р°СЃРѕРІ
                 int paintColor = (clockTv.getPaint() != null) ? clockTv.getPaint().getColor() : clockTv.getCurrentTextColor();
                 int liveColor = resolveLiveClockColor(context, paintColor);
                 Typeface liveFont = clockTv.getTypeface();
@@ -204,7 +184,6 @@ public class UiHooks {
                 currentClockColor = liveColor;
                 if (liveFont != null) currentClockFont = liveFont;
 
-                // 3. Р’С‹СЂР°РІРЅРёРІР°РµРј РґР°С‚Сѓ СЃС‚СЂРѕРіРѕ РѕС‚РЅРѕСЃРёС‚РµР»СЊРЅРѕ С†РµР»РµРІРѕР№ РїРѕР·РёС†РёРё С‡Р°СЃРѕРІ (РёРґРµР°Р»СЊРЅРѕ СЂРѕРІРЅРѕ, Р±РµР· СЃРєР°С‡РєРѕРІ РѕС‚ РїР»РµРµСЂР°)
                 syncDateAndIcons(dateTv, desiredClockLeft, clockVisualWidth, aodFactor, screenWidth, liveColor, liveFont);
                 return true;
             }
@@ -218,7 +197,6 @@ public class UiHooks {
                                          int screenWidth,
                                          int liveColor,
                                          Typeface liveFont) {
-        // РЎРєСЂС‹РІР°РµРј Р»РёС€РЅРёРµ РёРєРѕРЅРєРё (Р±СѓРґРёР»СЊРЅРёРє Рё С‚.Рґ.) СЂСЏРґРѕРј СЃ РґР°С‚РѕР№
         for (WeakReference<ImageView> ref : dateIconRefs) {
             ImageView iv = ref.get();
             if (iv != null && iv.getVisibility() != View.GONE) {
@@ -227,7 +205,6 @@ public class UiHooks {
             }
         }
 
-        // РЎРєСЂС‹РІР°РµРј РґСѓР±Р»РёСЂСѓСЋС‰РёРµ С‚РµРєСЃС‚РѕРІС‹Рµ Р±Р»РѕРєРё РІ СЃС‚СЂРѕРєРµ РґР°С‚С‹ (РЅР°РїСЂРёРјРµСЂ, С‚РµРєСЃС‚ Р±СѓРґРёР»СЊРЅРёРєР°)
         for (WeakReference<TextView> ref : extraDateTexts) {
             TextView extra = ref.get();
             if (extra != null && extra != primaryDate && extra.getVisibility() != View.GONE) {
@@ -249,16 +226,12 @@ public class UiHooks {
             return;
         }
 
-        // РџСЂРёРІСЏР·С‹РІР°РµРј РґР°С‚Сѓ СЃС‚СЂРѕРіРѕ Рє РІРёР·СѓР°Р»СЊРЅРѕРјСѓ РєСЂР°СЋ С‡Р°СЃРѕРІ!
         float desiredDateLeft;
         if (XposedInit.clockAlign == 1) {
-            // РџРѕ С†РµРЅС‚СЂСѓ СЌРєСЂР°РЅР° / РїРѕРґ С†РµРЅС‚СЂРѕРј С‡Р°СЃРѕРІ
             desiredDateLeft = (screenWidth - dateVisualWidth) / 2f;
         } else if (XposedInit.clockAlign == 2) {
-            // РџРѕ РїСЂР°РІРѕРјСѓ РєСЂР°СЋ С‡Р°СЃРѕРІ (РїРёРєСЃРµР»СЊ РІ РїРёРєСЃРµР»СЊ СЃ РїРѕСЃР»РµРґРЅРµР№ С†РёС„СЂРѕР№ С‡Р°СЃРѕРІ)
             desiredDateLeft = (desiredClockLeft + clockVisualWidth) - dateVisualWidth;
         } else {
-            // РџРѕ Р»РµРІРѕРјСѓ РєСЂР°СЋ С‡Р°СЃРѕРІ (РїРёРєСЃРµР»СЊ РІ РїРёРєСЃРµР»СЊ СЃ РїРµСЂРІРѕР№ С†РёС„СЂРѕР№ С‡Р°СЃРѕРІ)
             desiredDateLeft = desiredClockLeft;
         }
 
@@ -281,7 +254,6 @@ public class UiHooks {
             if (targetFont != null && primaryDate.getTypeface() != targetFont) {
                 primaryDate.setTypeface(targetFont);
             }
-            // РќР° AOD СЃРёСЃС‚РµРјР° СЃР°РјР° СѓРїСЂР°РІР»СЏРµС‚ Р°Р»СЊС„РѕР№ (0.7-1.0), РїРѕСЌС‚РѕРјСѓ РЅРµ РїРµСЂРµР±РёРІР°РµРј Р°Р»СЊС„Сѓ РІ СЂРµР¶РёРјРµ AOD
             if (aodFactor > 0.9f && primaryDate.getAlpha() < 0.95f && primaryDate.getAlpha() > 0.2f) {
                 primaryDate.setAlpha(1.0f);
             }
@@ -313,7 +285,7 @@ public class UiHooks {
         }
 
         String text = tv.getText() != null ? tv.getText().toString().trim() : "";
-        if (text.length() < 4 || text.length() > 26 || text.contains(" - ") || text.contains("[") || text.contains("(")) {
+        if (text.length() < 4 || text.length() > 28 || text.contains(" - ") || text.contains("[") || text.contains("(")) {
             return false;
         }
         for (int i = 0; i < text.length(); i++) {
@@ -323,17 +295,19 @@ public class UiHooks {
     }
 
     private static void scanKeyguardAndStatusBar(ViewGroup root, Context context, float density, float minClockSizePx, float statusBarLimitPx) {
-        float bottomLimitPx = context.getResources().getDisplayMetrics().heightPixels * 0.55f;
+        float bottomLimitPx = context.getResources().getDisplayMetrics().heightPixels * 0.65f;
         View foundLock = findLockIconInRoot(root, context);
-        lockRef = new WeakReference<>(foundLock);
+        if (foundLock != null) lockRef = new WeakReference<>(foundLock);
 
         View sb = findViewByResName(root, "status_bar");
         View sbContainer = sb != null ? sb : root;
-        sbClockRef = new WeakReference<>(findViewByResName(sbContainer, "clock"));
-        sbLeftRef = new WeakReference<>(findViewByResName(sbContainer, "status_bar_left_side"));
+        View sbClk = findViewByResName(sbContainer, "clock");
+        if (sbClk != null) sbClockRef = new WeakReference<>(sbClk);
+        View sbLft = findViewByResName(sbContainer, "status_bar_left_side");
+        if (sbLft != null) sbLeftRef = new WeakReference<>(sbLft);
         View w = findViewByResName(sbContainer, "wifi_combo");
         if (w == null) w = findViewByResName(sbContainer, "wifi_group");
-        sbWifiRef = new WeakReference<>(w);
+        if (w != null) sbWifiRef = new WeakReference<>(w);
 
         List<TextView> visibleTexts = new ArrayList<>();
         List<ImageView> visibleIcons = new ArrayList<>();
@@ -362,10 +336,11 @@ public class UiHooks {
             foundClock.getLocationOnScreen(cLoc);
             float clockBaseY = cLoc[1] - foundClock.getTranslationY();
             float clockBottomY = clockBaseY + foundClock.getHeight();
-            float maxDateY = clockBottomY + (52f * density);
+            float maxDateY = clockBottomY + (55f * density);
 
             TextView bestDate = null;
-            List<WeakReference<TextView>> extras = new ArrayList<>();
+            TextView fallbackDate = null;
+            List<WeakReference<TextView>> allCandidates = new ArrayList<>();
 
             for (TextView tv : visibleTexts) {
                 if (tv == foundClock || tv.getTextSize() >= foundClock.getTextSize()) continue;
@@ -373,19 +348,25 @@ public class UiHooks {
                 tv.getLocationOnScreen(loc);
                 float baseTopY = loc[1] - tv.getTranslationY();
 
-                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 20f * density) && baseTopY <= maxDateY) {
+                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 25f * density) && baseTopY <= maxDateY) {
+                    allCandidates.add(new WeakReference<>(tv));
                     if (bestDate == null && looksLikeDateText(tv)) {
                         bestDate = tv;
-                    } else {
-                        extras.add(new WeakReference<>(tv));
+                    } else if (fallbackDate == null) {
+                        fallbackDate = tv;
                     }
                 }
             }
 
-            if (bestDate != null) {
-                primaryDateRef = new WeakReference<>(bestDate);
+            TextView chosenDate = (bestDate != null) ? bestDate : fallbackDate;
+            if (chosenDate != null) {
+                primaryDateRef = new WeakReference<>(chosenDate);
                 extraDateTexts.clear();
-                extraDateTexts.addAll(extras);
+                for (WeakReference<TextView> ref : allCandidates) {
+                    if (ref.get() != chosenDate) {
+                        extraDateTexts.add(ref);
+                    }
+                }
             }
 
             dateIconRefs.clear();
@@ -397,16 +378,16 @@ public class UiHooks {
                 int[] loc = new int[2];
                 iv.getLocationOnScreen(loc);
                 float baseTopY = loc[1] - iv.getTranslationY();
-                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 20f * density) && baseTopY <= maxDateY
-                        && iv.getWidth() > 0 && iv.getWidth() < (30f * density)
-                        && iv.getHeight() > 0 && iv.getHeight() < (30f * density)) {
+                if (baseTopY > statusBarLimitPx && baseTopY >= (clockBaseY - 25f * density) && baseTopY <= maxDateY
+                        && iv.getWidth() > 0 && iv.getWidth() < (32f * density)
+                        && iv.getHeight() > 0 && iv.getHeight() < (32f * density)) {
                     dateIconRefs.add(new WeakReference<>(iv));
                 }
             }
         }
     }
 
-    private static void updateStatusBarFast(float barWidth, float density) {
+    private static void updateStatusBarFast(ViewGroup root, float barWidth, float density) {
         View clockView = sbClockRef.get();
         View leftSide = sbLeftRef.get();
         View wifiView = sbWifiRef.get();
