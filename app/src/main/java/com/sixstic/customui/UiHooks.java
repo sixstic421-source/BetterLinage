@@ -31,13 +31,16 @@ public class UiHooks {
     public static volatile int currentClockColor = Color.TRANSPARENT;
     public static volatile Typeface currentClockFont = null;
 
+    // Р РµР°Р»СЊРЅС‹Рµ РІС‹С‡РёСЃР»РµРЅРЅС‹Рµ СЃРґРІРёРіРё (СЃ СѓС‡С‘С‚РѕРј РїР»Р°РІРЅРѕРіРѕ РїРµСЂРµС…РѕРґР° РЅР° AOD)
     public static volatile float effectiveClockShiftX = 0f;
     public static volatile float effectiveDateShiftX = 0f;
 
+    // РЎРёСЃС‚РµРјРЅС‹Рµ СЃРґРІРёРіРё Р·Р°С‰РёС‚С‹ РѕС‚ РІС‹РіРѕСЂР°РЅРёСЏ (Burn-In) РЅР° AOD
     public static volatile float systemClockBurnInX = 0f;
     public static volatile float systemDateBurnInX = 0f;
     public static volatile boolean isInternalTranslation = false;
 
+    // РЎРѕСЃС‚РѕСЏРЅРёРµ AOD (0.0f = РѕР±С‹С‡РЅС‹Р№ Р»РѕРєСЃРєСЂРёРЅ, 1.0f = РїРѕР»РЅС‹Р№ AOD)
     public static volatile float dozeAmount = 0f;
 
     private static final Interpolator IOS_EASE_OUT = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
@@ -50,11 +53,6 @@ public class UiHooks {
 
     private static final android.util.SparseArray<String> NAME_CACHE = new android.util.SparseArray<>();
     private static final java.util.HashMap<String, Integer> ID_CACHE = new java.util.HashMap<>();
-
-    // РџРµСЂРµРјРµРЅРЅС‹Рµ РґР»СЏ СѓРјРЅРѕРіРѕ Р°РЅС‚Рё-СЃРїР°Рј Р»РѕРіРёСЂРѕРІР°РЅРёСЏ
-    private static volatile String lastLoggedSignature = "";
-    private static volatile long lastLogMs = 0L;
-    private static volatile boolean treeDumped = false;
 
     public static void hookSmoothAnimations(XC_LoadPackage.LoadPackageParam lpparam) {
         if (!"android".equals(lpparam.packageName) && !"com.android.systemui".equals(lpparam.packageName)) return;
@@ -78,24 +76,48 @@ public class UiHooks {
         } catch (Throwable ignored) {}
     }
 
+    /**
+     * РўРѕС‡РµС‡РЅС‹Рµ С…СѓРєРё РїРѕРґ Android 17 (FlexClockTextView + KeyguardSliceView + AOD State).
+     */
     public static void hookDozeState(ClassLoader cl) {
+        // 1. РќР°С…РѕРґРёРј СЂРµР°Р»СЊРЅС‹Р№ РєР»Р°СЃСЃ РєРѕРЅС‚СЂРѕР»Р»РµСЂР° Doze/AOD РІ Android 17
+        String[] dozeClasses = new String[]{
+                "com.android.systemui.statusbar.SysuiStatusBarStateController",
+                "com.android.systemui.statusbar.StatusBarStateControllerImpl",
+                "com.android.systemui.statusbar.phone.StatusBarStateControllerImpl",
+                "com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor"
+        };
+        for (String clsName : dozeClasses) {
+            try {
+                Class<?> cls = XposedHelpers.findClass(clsName, cl);
+                for (String method : new String[]{"setDozeAmountInternal", "setDozeAmount", "onDozeAmountChanged"}) {
+                    try {
+                        XposedBridge.hookAllMethods(cls, method, new XC_MethodHook() {
+                            @Override
+                            protected void beforeHookedMethod(MethodHookParam param) {
+                                if (param.args.length > 0 && param.args[0] instanceof Float) {
+                                    dozeAmount = (Float) param.args[0];
+                                }
+                            }
+                        });
+                    } catch (Throwable ignored) {}
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        // 2. РҐСѓРєР°РµРј FlexClockTextView.onMeasure / setTextSize, С‡С‚РѕР±С‹ РѕС‚Р»Р°РІР»РёРІР°С‚СЊ РїРµСЂРµС…РѕРґ РІ AOD РїРѕ С€СЂРёС„С‚Сѓ/РјР°СЃС€С‚Р°Р±Сѓ
         try {
-            Class<?> cls = XposedHelpers.findClass("com.android.systemui.statusbar.StatusBarStateControllerImpl", cl);
-            XposedBridge.hookAllMethods(cls, "setDozeAmountInternal", new XC_MethodHook() {
+            Class<?> flexClockCls = XposedHelpers.findClass(
+                    "com.android.systemui.shared.clocks.view.FlexClockTextView", cl);
+            XposedBridge.hookAllMethods(flexClockCls, "onSetDozeAmount", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     if (param.args.length > 0 && param.args[0] instanceof Float) {
-                        float newDoze = (Float) param.args[0];
-                        if (Math.abs(newDoze - dozeAmount) > 0.05f || newDoze == 0f || newDoze == 1f) {
-                            XposedBridge.log("BL_DEBUG [DOZE_HOOK] setDozeAmountInternal: " + dozeAmount + " -> " + newDoze);
-                        }
-                        dozeAmount = newDoze;
+                        dozeAmount = (Float) param.args[0];
                     }
                 }
             });
-        } catch (Throwable t) {
-            XposedBridge.log("BL_DEBUG [DOZE_HOOK_ERR] " + t.getMessage());
-        }
+        } catch (Throwable ignored) {}
     }
 
     public static Typeface resolveDateTypeface(Typeface baseFont) {
@@ -116,7 +138,11 @@ public class UiHooks {
         if ("bl_attached".equals(root.getTag())) return;
         root.setTag("bl_attached");
 
-        XposedBridge.log("BL_DEBUG [ATTACH] Attached to root: " + root.getClass().getName() + " id=" + getResName(root));
+        // РРіРЅРѕСЂРёСЂСѓРµРј РѕС‚РґРµР»СЊРЅРѕРµ РѕРєРЅРѕ StatusBarWindowView вЂ” СЂР°Р±РѕС‚Р°РµРј РўРћР›Р¬РљРћ СЃ NotificationShadeWindowView (legacy_window_root)
+        String rootName = getResName(root);
+        if (root.getClass().getName().contains("StatusBarWindowView")) {
+            return;
+        }
 
         final Context context = root.getContext();
         final float density = context.getResources().getDisplayMetrics().density;
@@ -134,52 +160,67 @@ public class UiHooks {
                 boolean needRescan = (clockTv == null || !clockTv.isAttachedToWindow())
                         || (dateTv == null || !dateTv.isAttachedToWindow());
 
-                if ((needRescan && now - lastScanMs > 120L) || (now - lastScanMs > 500L)) {
+                if ((needRescan && now - lastScanMs > 120L) || (now - lastScanMs > 600L)) {
                     lastScanMs = now;
                     scanKeyguardElements(root, context, density, minClockSizePx, statusBarLimitPx);
                     clockTv = clockRef.get();
                     dateTv = primaryDateRef.get();
-
-                    if (!treeDumped && clockTv != null) {
-                        treeDumped = true;
-                        dumpUpperKeyguardTree(root, context.getResources().getDisplayMetrics().heightPixels * 0.55f);
-                    }
                 }
 
                 if (clockTv == null || !clockTv.isShown() || clockTv.getWidth() <= 0) return true;
 
                 int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
 
+                // РћРїСЂРµРґРµР»СЏРµРј СЂРµР°Р»СЊРЅС‹Р№ AOD РЅР° FlexClockTextView:
+                // РќР° AOD FlexClockTextView Р»РёР±Рѕ РїРѕР»СѓС‡Р°РµС‚ dozeAmount > 0, Р»РёР±Рѕ СѓРјРµРЅСЊС€Р°РµС‚ scaleX,
+                // Р»РёР±Рѕ РµРіРѕ СЂРѕРґРёС‚РµР»СЊ KeyguardRootView СѓС…РѕРґРёС‚ РІ С‚РµРјРЅС‹Р№ СЂРµР¶РёРј (alpha/doze)
                 float effectiveDoze = dozeAmount;
-                if (effectiveDoze <= 0.01f && clockTv.getScaleX() < 0.96f) {
-                    effectiveDoze = 1.0f;
+                if (effectiveDoze <= 0.01f) {
+                    if (clockTv.getScaleX() < 0.96f || clockTv.getScaleY() < 0.96f) {
+                        effectiveDoze = 1.0f;
+                    } else if (clockTv.getParent() instanceof View) {
+                        View p = (View) clockTv.getParent();
+                        if (p.getScaleX() < 0.96f || p.getAlpha() < 0.85f) {
+                            effectiveDoze = 1.0f;
+                        }
+                    }
                 }
                 float aodFactor = Math.max(0f, Math.min(1f, 1f - effectiveDoze));
 
+                // 1. Р§РђРЎР« (FlexClockTextView):
+                // Р’РђР–РќРћ: РёР· Р»РѕРіР° РІРёРґРЅРѕ, С‡С‚Рѕ getWidth() Сѓ FlexClockTextView = 678px (РІРµСЃСЊ РєРѕРЅС‚РµР№РЅРµСЂ С‡Р°СЃРѕРІ),
+                // Р° СЃР°Рј С‚РµРєСЃС‚ (12:42) РјРѕР¶РµС‚ Р±С‹С‚СЊ СѓР¶Рµ! РџРѕСЌС‚РѕРјСѓ СЃС‡РёС‚Р°РµРј СЂРµР°Р»СЊРЅСѓСЋ С€РёСЂРёРЅСѓ РіР»РёС„РѕРІ:
+                float clockGlyphWidth = measureGlyphWidth(clockTv);
                 int[] cLoc = new int[2];
                 clockTv.getLocationOnScreen(cLoc);
-                float clockCurrentX = clockTv.getTranslationX();
-                float clockBaseLeft = cLoc[0] - clockCurrentX;
-                float clockVisualWidth = getEffectiveTextWidth(clockTv);
+                float clockBaseLeft = cLoc[0] - clockTv.getTranslationX();
 
-                if (clockVisualWidth <= 0f || clockBaseLeft < -screenWidth || clockBaseLeft > screenWidth * 2f) {
+                if (clockGlyphWidth <= 0f || clockBaseLeft < -screenWidth || clockBaseLeft > screenWidth * 2f) {
                     return true;
                 }
 
-                float desiredClockLeft;
+                // РЎРјРµС‰РµРЅРёРµ С‚РµРєСЃС‚Р° РІРЅСѓС‚СЂРё СЃР°РјРѕРіРѕ FlexClockTextView (РµСЃР»Рё РєРѕРЅС‚РµР№РЅРµСЂ С€РёСЂРµ С‚РµРєСЃС‚Р° Рё С†РµРЅС‚СЂРёСЂРѕРІР°РЅ)
+                float internalClockOffset = Math.max(0f, (clockTv.getWidth() - clockGlyphWidth) / 2f);
+
+                float desiredClockVisualLeft;
                 if (XposedInit.clockAlign == 1) {
-                    desiredClockLeft = (screenWidth - clockVisualWidth) / 2f;
+                    desiredClockVisualLeft = (screenWidth - clockGlyphWidth) / 2f;
                 } else if (XposedInit.clockAlign == 2) {
-                    desiredClockLeft = screenWidth - sidePaddingPx - clockVisualWidth;
+                    desiredClockVisualLeft = screenWidth - sidePaddingPx - clockGlyphWidth;
                 } else {
-                    desiredClockLeft = sidePaddingPx;
+                    desiredClockVisualLeft = sidePaddingPx;
                 }
 
-                float rawClockShift = (desiredClockLeft - clockBaseLeft) * aodFactor;
+                // Р¦РµР»РµРІР°СЏ РєРѕРѕСЂРґРёРЅР°С‚Р° Р»РµРІРѕРіРѕ РєСЂР°СЏ View С‚Р°Рє, С‡С‚РѕР±С‹ РІРёР·СѓР°Р»СЊРЅС‹Рµ С†РёС„СЂС‹ РІСЃС‚Р°Р»Рё СЂРѕРІРЅРѕ РІ desiredClockVisualLeft
+                float targetClockViewLeft = desiredClockVisualLeft - internalClockOffset;
+                float rawClockShift = (targetClockViewLeft - clockBaseLeft) * aodFactor;
                 effectiveClockShiftX = rawClockShift;
 
                 clockTv.setTag("ios8_main_clock");
-                setSafeTranslationX(clockTv, systemClockBurnInX + rawClockShift);
+                // Р¤РРљРЎ Р‘РђР“Рђ #1 РР— Р›РћР“Рђ: РЅРµ РїР»СЋСЃСѓРµРј systemClockBurnInX РєРѕРіРґР° aodFactor == 1 (РЅРµ AOD),
+                // РёРЅР°С‡Рµ СЃРѕР±СЃС‚РІРµРЅРЅС‹Р№ СЃРґРІРёРі РІ С…СѓРєРµ setTranslationX РЅР°РєР°РїР»РёРІР°РµС‚СЃСЏ РІРґРІРѕРµ (burnIn=599 -> tx=1197)!
+                float appliedClockTx = (aodFactor < 0.99f) ? (systemClockBurnInX + rawClockShift) : rawClockShift;
+                setSafeTranslationX(clockTv, appliedClockTx);
 
                 int paintColor = (clockTv.getPaint() != null) ? clockTv.getPaint().getColor() : clockTv.getCurrentTextColor();
                 int liveColor = resolveLiveClockColor(context, paintColor);
@@ -188,18 +229,19 @@ public class UiHooks {
                 currentClockColor = liveColor;
                 if (liveFont != null) currentClockFont = liveFont;
 
-                syncDateAndIcons(dateTv, desiredClockLeft, clockVisualWidth, aodFactor, screenWidth, liveColor, liveFont);
-
-                // Р›РѕРіРёСЂСѓРµРј СЃРѕСЃС‚РѕСЏРЅРёРµ РїСЂРё Р»СЋР±РѕРј РёР·РјРµРЅРµРЅРёРё РєРѕРѕСЂРґРёРЅР°С‚, AOD РёР»Рё СЂР°Р· РІ 1.5 СЃРµРє
-                logDebugIfChanged(now, clockTv, dateTv, effectiveDoze);
+                // 2. Р”РђРўРђ (KeyguardSliceView$KeyguardSliceTextView):
+                // Р¤РРљРЎ Р‘РђР“Рђ #2 РР— Р›РћР“Рђ: РїСЂРё СЃРјРµРЅРµ С‚СЂРµРєР° С€РёСЂРёРЅСѓ (w) Р°РЅРёРјРёСЂСѓРµС‚ СЂРѕРґРёС‚РµР»СЊ KeyguardSliceView$Row,
+                // РїРѕСЌС‚РѕРјСѓ dateTv.getWidth() РїР»Р°РІР°РµС‚ 272 -> 309px!
+                // Р‘РµСЂС‘Рј STATIC С€РёСЂРёРЅСѓ СЃС‚СЂРѕРєРё С‡РµСЂРµР· Paint.measureText(text), РєРѕС‚РѕСЂР°СЏ РќР• Р·Р°РІРёСЃРёС‚ РѕС‚ Р°РЅРёРјР°С†РёРё РїР»РµРµСЂР°!
+                syncDateAndIcons(dateTv, desiredClockVisualLeft, clockGlyphWidth, aodFactor, screenWidth, liveColor, liveFont);
                 return true;
             }
         });
     }
 
     private static void syncDateAndIcons(TextView primaryDate,
-                                         float desiredClockLeft,
-                                         float clockVisualWidth,
+                                         float desiredClockVisualLeft,
+                                         float clockGlyphWidth,
                                          float aodFactor,
                                          int screenWidth,
                                          int liveColor,
@@ -220,32 +262,11 @@ public class UiHooks {
             }
         }
 
-        if (primaryDate == null || !primaryDate.isAttachedToWindow() || !primaryDate.isShown() || primaryDate.getWidth() <= 0) {
+        if (primaryDate == null || !primaryDate.isAttachedToWindow() || !primaryDate.isShown()) {
             return;
         }
 
-        int[] dLoc = new int[2];
-        primaryDate.getLocationOnScreen(dLoc);
-        float dateBaseLeft = dLoc[0] - primaryDate.getTranslationX();
-        float dateVisualWidth = getEffectiveTextWidth(primaryDate);
-
-        if (dateVisualWidth <= 0f || dateBaseLeft < -screenWidth || dateBaseLeft > screenWidth * 2f) {
-            return;
-        }
-
-        float desiredDateLeft;
-        if (XposedInit.clockAlign == 1) {
-            desiredDateLeft = (screenWidth - dateVisualWidth) / 2f;
-        } else if (XposedInit.clockAlign == 2) {
-            desiredDateLeft = (desiredClockLeft + clockVisualWidth) - dateVisualWidth;
-        } else {
-            desiredDateLeft = desiredClockLeft;
-        }
-
-        float rawDateShift = (desiredDateLeft - dateBaseLeft) * aodFactor;
-        effectiveDateShiftX = rawDateShift;
-        setSafeTranslationX(primaryDate, systemDateBurnInX + rawDateShift);
-
+        // РџСЂРёРјРµРЅСЏРµРј С€СЂРёС„С‚ Р”Рћ РёР·РјРµСЂРµРЅРёСЏ С€РёСЂРёРЅС‹ С‚РµРєСЃС‚Р°, С‡С‚РѕР±С‹ measureText РІРµСЂРЅСѓР» С‚РѕС‡РЅС‹Р№ СЂР°Р·РјРµСЂ!
         if (XposedInit.syncDateEnabled) {
             if (!"ios8_synced_date".equals(primaryDate.getTag())) {
                 primaryDate.setTag("ios8_synced_date");
@@ -267,10 +288,41 @@ public class UiHooks {
         } else if ("ios8_synced_date".equals(primaryDate.getTag())) {
             primaryDate.setTag(null);
         }
+
+        // РЎС‚Р°С‚РёС‡РµСЃРєР°СЏ С€РёСЂРёРЅР° С‚РµРєСЃС‚Р° РґР°С‚С‹ РїРѕ РіР»РёС„Р°Рј (РќР• РїСЂС‹РіР°РµС‚ РїСЂРё Р°РЅРёРјР°С†РёРё С€РёСЂРёРЅС‹ KeyguardSliceView$Row!)
+        float staticDateTextWidth = measureGlyphWidth(primaryDate);
+        if (staticDateTextWidth <= 0f) return;
+
+        int[] dLoc = new int[2];
+        primaryDate.getLocationOnScreen(dLoc);
+        float dateBaseLeft = dLoc[0] - primaryDate.getTranslationX();
+        if (dateBaseLeft < -screenWidth || dateBaseLeft > screenWidth * 2f) return;
+
+        // РЈС‡РёС‚С‹РІР°РµРј, РєР°Рє С‚РµРєСЃС‚ РІС‹СЂРѕРІРЅРµРЅ РІРЅСѓС‚СЂРё СЃР°РјРѕРіРѕ KeyguardSliceTextView (РѕР±С‹С‡РЅРѕ СЃР»РµРІР° СЃ paddingStart)
+        float paddingLeft = primaryDate.getCompoundPaddingLeft();
+        float visualDateOffset = paddingLeft;
+
+        float desiredDateVisualLeft;
+        if (XposedInit.clockAlign == 1) {
+            desiredDateVisualLeft = (screenWidth - staticDateTextWidth) / 2f;
+        } else if (XposedInit.clockAlign == 2) {
+            // РџСЂР°РІС‹Р№ РєСЂР°Р№ С‚РµРєСЃС‚Р° РґР°С‚С‹ СЃС‚СЂРѕРіРѕ РїРѕРґ РїСЂР°РІС‹Рј РєСЂР°РµРј С†РёС„СЂ С‡Р°СЃРѕРІ!
+            desiredDateVisualLeft = (desiredClockVisualLeft + clockGlyphWidth) - staticDateTextWidth;
+        } else {
+            // Р›РµРІС‹Р№ РєСЂР°Р№ С‚РµРєСЃС‚Р° РґР°С‚С‹ СЃС‚СЂРѕРіРѕ РїРѕРґ Р»РµРІС‹Рј РєСЂР°РµРј С†РёС„СЂ С‡Р°СЃРѕРІ!
+            desiredDateVisualLeft = desiredClockVisualLeft;
+        }
+
+        float targetDateViewLeft = desiredDateVisualLeft - visualDateOffset;
+        float rawDateShift = (targetDateViewLeft - dateBaseLeft) * aodFactor;
+        effectiveDateShiftX = rawDateShift;
+
+        float appliedDateTx = (aodFactor < 0.99f) ? (systemDateBurnInX + rawDateShift) : rawDateShift;
+        setSafeTranslationX(primaryDate, appliedDateTx);
     }
 
     private static void setSafeTranslationX(View v, float targetX) {
-        if (Math.abs(v.getTranslationX() - targetX) > 0.5f) {
+        if (Math.abs(v.getTranslationX() - targetX) > 0.25f) {
             isInternalTranslation = true;
             try {
                 v.setTranslationX(targetX);
@@ -280,7 +332,29 @@ public class UiHooks {
         }
     }
 
+    /**
+     * РР·РјРµСЂСЏРµС‚ С‡РёСЃС‚СѓСЋ С€РёСЂРёРЅСѓ РіР»РёС„РѕРІ С‚РµРєСЃС‚Р° С‡РµСЂРµР· Paint.measureText,
+     * РёРіРЅРѕСЂРёСЂСѓСЏ РїР»Р°РІР°СЋС‰СѓСЋ С€РёСЂРёРЅСѓ РєРѕРЅС‚РµР№РЅРµСЂР° View РїСЂРё Р°РЅРёРјР°С†РёРё РјРµРґРёР°РїР»РµРµСЂР°.
+     */
+    private static float measureGlyphWidth(TextView tv) {
+        if (tv == null) return 0f;
+        CharSequence cs = tv.getText();
+        String textStr = (cs != null) ? cs.toString().trim() : "";
+        if (textStr.isEmpty()) return tv.getWidth();
+
+        float maxW = 0f;
+        for (String line : textStr.split("\n")) {
+            float w = (tv.getPaint() != null) ? tv.getPaint().measureText(line) : 0f;
+            if (w > maxW) maxW = w;
+        }
+        return (maxW > 0f) ? maxW : tv.getWidth();
+    }
+
     private static boolean looksLikeDateText(TextView tv) {
+        String clsName = tv.getClass().getName();
+        if (clsName.contains("KeyguardSliceTextView") || clsName.contains("Smartspace")) {
+            return true;
+        }
         String resName = getResName(tv);
         if (resName.contains("title") || resName.contains("artist") || resName.contains("track")
                 || resName.contains("subtitle") || resName.contains("song") || resName.contains("album")
@@ -317,8 +391,11 @@ public class UiHooks {
             if (topY <= statusBarLimitPx || topY >= bottomLimitPx) continue;
 
             String text = tv.getText() != null ? tv.getText().toString().trim() : "";
+            String clsName = tv.getClass().getSimpleName();
             String resName = getResName(tv);
-            if (((text.contains(":") && text.length() <= 8) || (resName.contains("clock") && !resName.contains("status")))
+
+            boolean isClockClass = clsName.contains("FlexClock") || clsName.contains("AnimatableClock");
+            if ((isClockClass || (text.contains(":") && text.length() <= 8) || (resName.contains("clock") && !resName.contains("status")))
                     && tv.getTextSize() >= minClockSizePx && tv.getTextSize() > maxTextSize) {
                 maxTextSize = tv.getTextSize();
                 foundClock = tv;
@@ -417,16 +494,6 @@ public class UiHooks {
         });
     }
 
-    private static float getEffectiveTextWidth(TextView tv) {
-        String textStr = tv.getText() != null ? tv.getText().toString() : "";
-        float maxW = 0f;
-        for (String line : textStr.split("\n")) {
-            float w = tv.getPaint() != null ? tv.getPaint().measureText(line) : 0f;
-            if (w > maxW) maxW = w;
-        }
-        return (maxW > 0f && maxW < tv.getWidth()) ? maxW : tv.getWidth();
-    }
-
     private static String getResName(View v) {
         int id = v.getId();
         if (id == View.NO_ID || id <= 0) return "";
@@ -511,68 +578,6 @@ public class UiHooks {
             ViewGroup vg = (ViewGroup) v;
             for (int i = 0; i < vg.getChildCount(); i++) {
                 collectKeyguardElements(vg.getChildAt(i), textsOut, iconsOut);
-            }
-        }
-    }
-
-    // =========================================================================
-    // Р”РРђР“РќРћРЎРўРР§Р•РЎРљРР™ Р›РћР“Р“Р•Р  (BL_DEBUG) Р”Р›РЇ РўРћР§РќРћР™ РћРўР›РђР”РљР РќРђ ANDROID 17
-    // =========================================================================
-
-    private static void logDebugIfChanged(long now, TextView clock, TextView date, float effDoze) {
-        int cX = clock != null ? Math.round(clock.getX()) : -1;
-        int cTx = clock != null ? Math.round(clock.getTranslationX()) : -1;
-        int cW = clock != null ? clock.getWidth() : -1;
-        float cSc = clock != null ? Math.round(clock.getScaleX() * 100f) / 100f : -1f;
-
-        int dX = date != null ? Math.round(date.getX()) : -1;
-        int dTx = date != null ? Math.round(date.getTranslationX()) : -1;
-        int dW = date != null ? date.getWidth() : -1;
-        String dTxt = (date != null && date.getText() != null) ? date.getText().toString() : "null";
-
-        String sig = cX + ":" + cTx + ":" + cW + ":" + cSc + "|" + dX + ":" + dTx + ":" + dW + ":" + dTxt + "|" + Math.round(effDoze * 10f);
-
-        if (!sig.equals(lastLoggedSignature) && (now - lastLogMs > 150L)) {
-            lastLoggedSignature = sig;
-            lastLogMs = now;
-
-            String cInfo = (clock == null) ? "null" : clock.getClass().getSimpleName()
-                    + "(id=" + getResName(clock)
-                    + ", parent=" + (clock.getParent() != null ? clock.getParent().getClass().getSimpleName() : "null")
-                    + ", x=" + cX + ", tx=" + cTx + ", burnIn=" + Math.round(systemClockBurnInX)
-                    + ", w=" + cW + ", sc=" + cSc + ")";
-
-            String dInfo = (date == null) ? "null" : date.getClass().getSimpleName()
-                    + "(id=" + getResName(date)
-                    + ", parent=" + (date.getParent() != null ? date.getParent().getClass().getSimpleName() : "null")
-                    + ", txt='" + dTxt + "'"
-                    + ", x=" + dX + ", tx=" + dTx + ", burnIn=" + Math.round(systemDateBurnInX)
-                    + ", w=" + dW + ")";
-
-            XposedBridge.log("BL_DEBUG [STATE] align=" + XposedInit.clockAlign
-                    + " doze=" + effDoze
-                    + " | CLOCK=" + cInfo
-                    + " | DATE=" + dInfo);
-        }
-    }
-
-    private static void dumpUpperKeyguardTree(View v, float maxY) {
-        if (v == null || v.getVisibility() != View.VISIBLE) return;
-        int[] loc = new int[2];
-        v.getLocationOnScreen(loc);
-        if (loc[1] > maxY) return;
-
-        String name = getResName(v);
-        if (v instanceof TextView || !name.isEmpty()) {
-            String extra = (v instanceof TextView) ? (" txt='" + ((TextView) v).getText() + "' size=" + ((TextView) v).getTextSize()) : "";
-            XposedBridge.log("BL_DEBUG [TREE] " + v.getClass().getSimpleName()
-                    + " id=" + (name.isEmpty() ? "none" : name)
-                    + " y=" + loc[1] + " x=" + loc[0] + " w=" + v.getWidth() + " h=" + v.getHeight() + extra);
-        }
-        if (v instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) v;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                dumpUpperKeyguardTree(vg.getChildAt(i), maxY);
             }
         }
     }
