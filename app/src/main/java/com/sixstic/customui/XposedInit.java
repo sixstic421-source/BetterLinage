@@ -25,7 +25,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     public static volatile boolean syncDateEnabled = true;
     public static volatile boolean hideLockEnabled = false;
-    public static volatile int clockAlign = 0; // 0 = СЃС‚Р°РЅРґР°СЂС‚, 1 = С†РµРЅС‚СЂ, 2 = РїСЂР°РІРѕ
+    public static volatile int clockAlign = 0; // 0 = СЃС‚Р°РЅРґР°СЂС‚ (СЃР»РµРІР°), 1 = С†РµРЅС‚СЂ, 2 = РїСЂР°РІРѕ
     public static volatile boolean ios8StatusBarEnabled = false;
     public static volatile boolean iosDockEnabled = false;
     public static volatile int dateFontWeight = 0;
@@ -68,7 +68,11 @@ public class XposedInit implements IXposedHookLoadPackage {
         XposedBridge.log("BetterLineage [Android 17]: Active in " + pkg);
         reloadPrefs();
 
-        // РќР°РґС‘Р¶РЅС‹Р№ РїРµСЂРµС…РІР°С‚ РѕС‚СЂРёСЃРѕРІРєРё СЃ РјРіРЅРѕРІРµРЅРЅС‹Рј РІС‹С…РѕРґРѕРј РґР»СЏ СѓР¶Рµ РїСЂРёРІСЏР·Р°РЅРЅС‹С… РѕРєРѕРЅ (0% РЅР°РіСЂСѓР·РєРё РЅР° CPU)
+        if (isSystemUI) {
+            StatusBarHooks.init(lpparam.classLoader);
+            UiHooks.hookDozeState(lpparam.classLoader);
+        }
+
         try {
             XposedBridge.hookAllMethods(TextView.class, "onDraw", new XC_MethodHook() {
                 @Override
@@ -96,10 +100,6 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         if (isSystemUI) {
-            try {
-                UiHooks.hookDozeState(lpparam.classLoader);
-            } catch (Throwable ignored) {}
-
             try {
                 XposedBridge.hookAllMethods(TextView.class, "setTextColor", new XC_MethodHook() {
                     @Override
@@ -134,25 +134,24 @@ public class XposedInit implements IXposedHookLoadPackage {
                 });
             } catch (Throwable ignored) {}
 
+            // РЈР±РёСЂР°РµРј РёРєРѕРЅРєРё Р±СѓРґРёР»СЊРЅРёРєР°/DND (CompoundDrawables) Сѓ СЃРёРЅС…СЂРѕРЅРёР·РёСЂРѕРІР°РЅРЅРѕР№ РґР°С‚С‹
             try {
-                XposedBridge.hookAllMethods(View.class, "setTranslationX", new XC_MethodHook() {
+                XposedBridge.hookAllMethods(TextView.class, "setCompoundDrawablesRelative", new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof View && param.args.length == 1 && param.args[0] instanceof Float) {
-                            View v = (View) param.thisObject;
-                            Object tag = v.getTag();
-                            float incomingX = (Float) param.args[0];
-
-                            if ("ios8_main_clock".equals(tag)) {
-                                if (!UiHooks.isInternalTranslation) {
-                                    UiHooks.systemClockBurnInX = incomingX;
-                                    param.args[0] = incomingX + UiHooks.effectiveClockShiftX;
-                                }
-                            } else if ("ios8_synced_date".equals(tag)) {
-                                if (!UiHooks.isInternalTranslation) {
-                                    UiHooks.systemDateBurnInX = incomingX;
-                                    param.args[0] = incomingX + UiHooks.effectiveDateShiftX;
-                                }
+                        if (param.thisObject instanceof TextView && "ios8_synced_date".equals(((TextView) param.thisObject).getTag())) {
+                            for (int i = 0; i < param.args.length; i++) {
+                                param.args[i] = null;
+                            }
+                        }
+                    }
+                });
+                XposedBridge.hookAllMethods(TextView.class, "setCompoundDrawables", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (param.thisObject instanceof TextView && "ios8_synced_date".equals(((TextView) param.thisObject).getTag())) {
+                            for (int i = 0; i < param.args.length; i++) {
+                                param.args[i] = null;
                             }
                         }
                     }
@@ -183,6 +182,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         reloadPrefs();
                     }
                     UiHooks.forceRefreshNow();
+                    StatusBarHooks.onSettingsChanged();
                 }
             };
             if (Build.VERSION.SDK_INT >= 33) {
