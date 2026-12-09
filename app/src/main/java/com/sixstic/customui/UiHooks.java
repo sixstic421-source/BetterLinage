@@ -68,7 +68,7 @@ public class UiHooks {
         } catch (Throwable ignored) {}
     }
 
-    public static Typeface resolveDateTypeface(Typeface baseFont) {
+        public static Typeface resolveDateTypeface(Typeface baseFont) {
     if (baseFont == null) return null;
     int weight = XposedInit.dateFontWeight;
     if (weight >= 100 && weight <= 900 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -280,11 +280,11 @@ public class UiHooks {
          }
      }
 
-     // 2. Собираем текстовые элементы под часами
+     // 2. Собираем ТОЛЬКО реально видимые в данный момент текстовые элементы под часами
      List<TextView> activeTexts = new ArrayList<>();
      for (WeakReference<TextView> ref : dateRefs) {
          TextView tv = ref.get();
-         if (tv != null && tv.getWidth() > 0) {
+         if (tv != null && tv.isAttachedToWindow() && tv.isShown() && tv.getAlpha() > 0.05f && tv.getWidth() > 0) {
              activeTexts.add(tv);
          }
      }
@@ -332,10 +332,6 @@ public class UiHooks {
                  continue;
              }
 
-             if (tv.getVisibility() != View.VISIBLE) {
-                 tv.setVisibility(View.VISIBLE);
-             }
-
              float textWidth = getEffectiveTextWidth(tv);
              float targetLeft;
              if (XposedInit.clockAlign == 1) {
@@ -357,8 +353,7 @@ public class UiHooks {
                  }
                  if (tv.getCurrentTextColor() != liveColor) tv.setTextColor(liveColor);
                  if (tv.getPaint() != null && tv.getPaint().getColor() != liveColor) tv.getPaint().setColor(liveColor);
-                 Typeface targetFont = resolveDateTypeface(liveFont);
-                 if (targetFont != null && tv.getTypeface() != targetFont) tv.setTypeface(targetFont);
+                 if (liveFont != null && tv.getTypeface() != liveFont) tv.setTypeface(liveFont);
                  if (tv.getAlpha() < 0.95f && tv.getAlpha() > 0.2f) tv.setAlpha(1.0f);
              } else if ("ios8_synced_date".equals(tv.getTag())) {
                  tv.setTag(null);
@@ -367,17 +362,21 @@ public class UiHooks {
      }
  }
 
-    private static float calculateAlignShiftX(TextView tv, int align, float screenWidth, float sidePadding) {
-        // Не пересчитываем позицию, пока View находится в процессе системной анимации перестроения
-        if (tv.isLayoutRequested()) return targetClockX;
+        private static float calculateAlignShiftX(TextView tv, int align, float screenWidth, float sidePadding) {
+        // Не пересчитываем позицию, пока View находится в процессе системной анимации или перехода в AOD
+        if (tv.isLayoutRequested() || Math.abs(tv.getScaleX() - 1.0f) > 0.02f) {
+            return targetClockX;
+        }
 
         int[] loc = new int[2];
         tv.getLocationOnScreen(loc);
         float baseLeft = loc[0] - tv.getTranslationX();
         float effectiveWidth = getEffectiveTextWidth(tv);
 
-        // Защита от некорректных координат во время перехода в AOD
-        if (baseLeft < -screenWidth || baseLeft > screenWidth * 2f) return targetClockX;
+        // Защита от некорректных координат во время переключения экранов
+        if (effectiveWidth <= 0f || baseLeft < -screenWidth * 0.5f || baseLeft > screenWidth * 1.5f) {
+            return targetClockX;
+        }
 
         if (align == 1) return ((screenWidth - effectiveWidth) / 2f) - baseLeft;
         if (align == 2) return (screenWidth - sidePadding - effectiveWidth) - baseLeft;
