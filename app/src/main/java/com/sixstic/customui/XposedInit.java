@@ -27,10 +27,10 @@ public class XposedInit implements IXposedHookLoadPackage {
     public static final String PREFS_NAME = "customui_prefs";
     public static final String ACTION_SETTINGS_CHANGED = "com.sixstic.customui.ACTION_SETTINGS_CHANGED";
 
-    public static volatile int clockAlign = 0; // 0 = center, 1 = left, 2 = right
-    public static volatile int clockFontStyle = 0; // 0 = default, 1 = thin, 2 = bold, 3 = mono
+    public static volatile int clockAlign = 0; // 0 = left/default, 1 = center, 2 = right
+    public static volatile int clockFontStyle = 0;
     public static volatile int clockFontWeight = 400;
-    public static volatile int clockColorMode = 0; // 0 = default, 1 = white, 2 = accent, 3 = custom
+    public static volatile int clockColorMode = 0;
     public static volatile int clockCustomColor = Color.WHITE;
     public static volatile float clockScale = 1.0f;
     public static volatile float clockOffsetY = 0f;
@@ -55,14 +55,72 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     @Override
     public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
-        if (!SYSTEMUI_PACKAGE.equals(lpparam.packageName)) {
+        if ("android".equals(lpparam.packageName)) {
+            UiHooks.hookSmoothAnimations(lpparam);
             return;
         }
 
-        XposedBridge.log("BetterLineage: Hooking SystemUI");
+        if (SYSTEMUI_PACKAGE.equals(lpparam.packageName)) {
+            XposedBridge.log("BetterLineage: Hooking SystemUI");
+            hookApplicationCreate(lpparam);
+            UiHooks.hookSmoothAnimations(lpparam);
+            UiHooks.hookDozeState(lpparam.classLoader);
+            hookSystemUiWindowAttach(lpparam.classLoader);
+            return;
+        }
 
-        hookApplicationCreate(lpparam);
-        UiHooks.init(lpparam.classLoader);
+        if (lpparam.packageName != null && lpparam.packageName.contains("launcher")) {
+            hookLauncherWindowAttach(lpparam.classLoader);
+        }
+    }
+
+    private void hookSystemUiWindowAttach(ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod(
+                    View.class,
+                    "onAttachedToWindow",
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            if (!(param.thisObject instanceof ViewGroup)) return;
+                            ViewGroup vg = (ViewGroup) param.thisObject;
+                            if (vg.getParent() == null || vg.getClass().getName().contains("NotificationShadeWindowView")) {
+                                Context ctx = vg.getContext();
+                                if (ctx != null && SYSTEMUI_PACKAGE.equals(ctx.getPackageName())) {
+                                    loadPrefsFromContext(ctx);
+                                    registerSettingsReceiver(ctx);
+                                    UiHooks.attachOptimizedSystemUi(vg);
+                                }
+                            }
+                        }
+                    }
+            );
+        } catch (Throwable t) {
+            XposedBridge.log("BetterLineage: hookSystemUiWindowAttach error: " + t);
+        }
+    }
+
+    private void hookLauncherWindowAttach(ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod(
+                    View.class,
+                    "onAttachedToWindow",
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            if (!(param.thisObject instanceof ViewGroup)) return;
+                            ViewGroup vg = (ViewGroup) param.thisObject;
+                            if (vg.getParent() == null && vg.getContext() != null) {
+                                loadPrefsFromContext(vg.getContext());
+                                registerSettingsReceiver(vg.getContext());
+                                UiHooks.attachLauncherDockSync(vg);
+                            }
+                        }
+                    }
+            );
+        } catch (Throwable t) {
+            XposedBridge.log("BetterLineage: hookLauncherWindowAttach error: " + t);
+        }
     }
 
     private void hookApplicationCreate(final XC_LoadPackage.LoadPackageParam lpparam) {
@@ -95,7 +153,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         applyIntentExtras(intent);
                     }
                     loadPrefsFromContext(appCtx);
-                    UiHooks.onSettingsChanged();
+                    UiHooks.forceRefreshNow();
                 }
             };
             if (Build.VERSION.SDK_INT >= 33) {
