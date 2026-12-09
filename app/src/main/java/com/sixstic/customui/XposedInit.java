@@ -4,185 +4,81 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.os.Build;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 public class XposedInit implements IXposedHookLoadPackage {
 
-    public static final String PACKAGE_SELF = "com.sixstic.customui";
-    public static final String PREFS_NAME = "sixstic_lineage_prefs";
-    public static final String ACTION_SETTINGS = "com.sixstic.customui.SETTINGS_CHANGED";
-    public static final String ACTION_REQUEST_SETTINGS = "com.sixstic.customui.REQUEST_SETTINGS";
+    public static final String MODULE_PACKAGE = "com.sixstic.customui";
+    public static final String SYSTEMUI_PACKAGE = "com.android.systemui";
+    public static final String PREFS_NAME = "customui_prefs";
+    public static final String ACTION_SETTINGS_CHANGED = "com.sixstic.customui.ACTION_SETTINGS_CHANGED";
 
-    public static volatile boolean syncDateEnabled = true;
-    public static volatile boolean hideLockEnabled = false;
-    public static volatile int clockAlign = 0; // 0 = СЃС‚Р°РЅРґР°СЂС‚ (СЃР»РµРІР°), 1 = С†РµРЅС‚СЂ, 2 = РїСЂР°РІРѕ
-    public static volatile boolean ios8StatusBarEnabled = false;
-    public static volatile boolean iosDockEnabled = false;
-    public static volatile int dateFontWeight = 0;
+    public static volatile int clockAlign = 0; // 0 = center, 1 = left, 2 = right
+    public static volatile int clockFontStyle = 0; // 0 = default, 1 = thin, 2 = bold, 3 = mono
+    public static volatile int clockColorMode = 0; // 0 = default, 1 = white, 2 = accent, 3 = custom
+    public static volatile int clockCustomColor = Color.WHITE;
+    public static volatile float clockScale = 1.0f;
+    public static volatile float clockOffsetY = 0f;
+
     private static volatile boolean receiverRegistered = false;
-
-    public static void reloadPrefs() {
-        try {
-            XSharedPreferences prefs = new XSharedPreferences(PACKAGE_SELF, PREFS_NAME);
-            prefs.makeWorldReadable();
-            prefs.reload();
-            syncDateEnabled = prefs.getBoolean("ls_sync_date", true);
-            hideLockEnabled = prefs.getBoolean("ls_hide_lock", false);
-            clockAlign = prefs.getInt("ls_clock_align", 0);
-            dateFontWeight = prefs.getInt("ls_date_weight", 0);
-            ios8StatusBarEnabled = prefs.getBoolean("sb_ios8_style", false);
-            iosDockEnabled = prefs.getBoolean("dock_ios16", false);
-        } catch (Throwable ignored) {
-        }
-    }
 
     @Override
     public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
-        final String pkg = lpparam.packageName;
-        final boolean isAndroid = "android".equals(pkg);
-        final boolean isSystemUI = "com.android.systemui".equals(pkg);
-        final boolean isLauncher = "com.android.launcher3".equals(pkg)
-                || "com.google.android.apps.nexuslauncher".equals(pkg)
-                || "org.lineageos.trebuchet".equals(pkg);
-
-        if (!isAndroid && !isSystemUI && !isLauncher) return;
-
-        if (isAndroid || isSystemUI) {
-            try {
-                UiHooks.hookSmoothAnimations(lpparam);
-            } catch (Throwable ignored) {}
+        if (!SYSTEMUI_PACKAGE.equals(lpparam.packageName)) {
+            return;
         }
 
-        if (!isSystemUI && !isLauncher) return;
+        XposedBridge.log("BetterLineage: Hooking SystemUI");
 
-        XposedBridge.log("BetterLineage [Android 17]: Active in " + pkg);
-        reloadPrefs();
+        hookApplicationCreate(lpparam);
+        UiHooks.init(lpparam.classLoader);
+    }
 
-        if (isSystemUI) {
-            StatusBarHooks.init(lpparam.classLoader);
-            UiHooks.hookDozeState(lpparam.classLoader);
-        }
-
+    private void hookApplicationCreate(final XC_LoadPackage.LoadPackageParam lpparam) {
         try {
-            XposedBridge.hookAllMethods(TextView.class, "onDraw", new XC_MethodHook() {
+            Class<?> appClass = XposedHelpers.findClass("android.app.Application", lpparam.classLoader);
+            XposedBridge.hookAllMethods(appClass, "onCreate", new XC_MethodHook() {
                 @Override
-                protected void beforeHookedMethod(MethodHookParam param) {
-                    if (!(param.thisObject instanceof TextView)) return;
-                    TextView tv = (TextView) param.thisObject;
-
-                    if (!receiverRegistered) {
-                        ensureReceiver(tv.getContext());
-                    }
-
-                    View root = tv.getRootView();
-                    if (root instanceof ViewGroup && !"bl_attached".equals(root.getTag())) {
-                        ViewGroup rootGroup = (ViewGroup) root;
-                        if (isSystemUI) {
-                            UiHooks.attachOptimizedSystemUi(rootGroup);
-                        } else if (isLauncher) {
-                            UiHooks.attachLauncherDockSync(rootGroup);
-                        }
+                protected void afterHookedMethod(MethodHookParam param) {
+                    Context ctx = (Context) param.thisObject;
+                    if (ctx != null && SYSTEMUI_PACKAGE.equals(ctx.getPackageName())) {
+                        loadPrefsFromContext(ctx);
+                        registerSettingsReceiver(ctx);
                     }
                 }
             });
         } catch (Throwable t) {
-            XposedBridge.log("BetterLineage: onDraw hook error: " + t);
-        }
-
-        if (isSystemUI) {
-            try {
-                XposedBridge.hookAllMethods(TextView.class, "setTextColor", new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof TextView) {
-                            TextView tv = (TextView) param.thisObject;
-                            if (syncDateEnabled && "ios8_synced_date".equals(tv.getTag())
-                                    && UiHooks.currentClockColor != Color.TRANSPARENT) {
-                                if (param.args.length == 1 && param.args[0] instanceof Integer) {
-                                    param.args[0] = UiHooks.currentClockColor;
-                                }
-                            }
-                        }
-                    }
-                });
-            } catch (Throwable ignored) {}
-
-            try {
-                XposedBridge.hookAllMethods(TextView.class, "setTypeface", new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof TextView) {
-                            TextView tv = (TextView) param.thisObject;
-                            if (syncDateEnabled && "ios8_synced_date".equals(tv.getTag())
-                                    && UiHooks.currentClockFont != null) {
-                                if (param.args.length >= 1) {
-                                    param.args[0] = UiHooks.resolveDateTypeface(UiHooks.currentClockFont);
-                                }
-                            }
-                        }
-                    }
-                });
-            } catch (Throwable ignored) {}
-
-            // РЈР±РёСЂР°РµРј РёРєРѕРЅРєРё Р±СѓРґРёР»СЊРЅРёРєР°/DND (CompoundDrawables) Сѓ СЃРёРЅС…СЂРѕРЅРёР·РёСЂРѕРІР°РЅРЅРѕР№ РґР°С‚С‹
-            try {
-                XposedBridge.hookAllMethods(TextView.class, "setCompoundDrawablesRelative", new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof TextView && "ios8_synced_date".equals(((TextView) param.thisObject).getTag())) {
-                            for (int i = 0; i < param.args.length; i++) {
-                                param.args[i] = null;
-                            }
-                        }
-                    }
-                });
-                XposedBridge.hookAllMethods(TextView.class, "setCompoundDrawables", new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof TextView && "ios8_synced_date".equals(((TextView) param.thisObject).getTag())) {
-                            for (int i = 0; i < param.args.length; i++) {
-                                param.args[i] = null;
-                            }
-                        }
-                    }
-                });
-            } catch (Throwable ignored) {}
+            XposedBridge.log("BetterLineage: hookApplicationCreate error: " + t);
         }
     }
 
-    private static void ensureReceiver(Context ctx) {
+    private static void registerSettingsReceiver(final Context ctx) {
         if (receiverRegistered || ctx == null) return;
-        Context appCtx = ctx.getApplicationContext();
-        if (appCtx == null) return;
-        receiverRegistered = true;
-
         try {
-            IntentFilter filter = new IntentFilter(ACTION_SETTINGS);
+            Context appCtx = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+            IntentFilter filter = new IntentFilter(ACTION_SETTINGS_CHANGED);
             BroadcastReceiver receiver = new BroadcastReceiver() {
                 @Override
-                public void onReceive(Context c, Intent intent) {
-                    if (intent != null && intent.hasExtra("ls_clock_align")) {
-                        syncDateEnabled = intent.getBooleanExtra("ls_sync_date", syncDateEnabled);
-                        hideLockEnabled = intent.getBooleanExtra("ls_hide_lock", hideLockEnabled);
-                        clockAlign = intent.getIntExtra("ls_clock_align", clockAlign);
-                        dateFontWeight = intent.getIntExtra("ls_date_weight", dateFontWeight);
-                        ios8StatusBarEnabled = intent.getBooleanExtra("sb_ios8_style", ios8StatusBarEnabled);
-                        iosDockEnabled = intent.getBooleanExtra("dock_ios16", iosDockEnabled);
-                    } else {
-                        reloadPrefs();
+                public void onReceive(Context context, Intent intent) {
+                    if (intent != null) {
+                        applyIntentExtras(intent);
                     }
-                    UiHooks.forceRefreshNow();
-                    StatusBarHooks.onSettingsChanged();
+                    loadPrefsFromContext(appCtx);
+                    UiHooks.onSettingsChanged();
                 }
             };
             if (Build.VERSION.SDK_INT >= 33) {
@@ -190,12 +86,136 @@ public class XposedInit implements IXposedHookLoadPackage {
             } else {
                 appCtx.registerReceiver(receiver, filter);
             }
-
-            Intent req = new Intent(ACTION_REQUEST_SETTINGS);
-            req.setPackage(PACKAGE_SELF);
-            appCtx.sendBroadcast(req);
+            receiverRegistered = true;
+            XposedBridge.log("BetterLineage: Settings receiver registered");
         } catch (Throwable t) {
-            receiverRegistered = false;
+            XposedBridge.log("BetterLineage: registerSettingsReceiver error: " + t);
+        }
+    }
+
+    private static void applyIntentExtras(Intent intent) {
+        if (intent.hasExtra("clock_align")) {
+            clockAlign = intent.getIntExtra("clock_align", clockAlign);
+        }
+        if (intent.hasExtra("clock_font_style")) {
+            clockFontStyle = intent.getIntExtra("clock_font_style", clockFontStyle);
+        }
+        if (intent.hasExtra("clock_color_mode")) {
+            clockColorMode = intent.getIntExtra("clock_color_mode", clockColorMode);
+        }
+        if (intent.hasExtra("clock_custom_color")) {
+            clockCustomColor = intent.getIntExtra("clock_custom_color", clockCustomColor);
+        }
+        if (intent.hasExtra("clock_scale")) {
+            clockScale = intent.getFloatExtra("clock_scale", clockScale);
+        }
+        if (intent.hasExtra("clock_offset_y")) {
+            clockOffsetY = intent.getFloatExtra("clock_offset_y", clockOffsetY);
+        }
+    }
+
+    public static void loadPrefsFromContext(Context ctx) {
+        if (ctx == null) return;
+        try {
+            Context moduleCtx = ctx.createPackageContext(MODULE_PACKAGE, Context.CONTEXT_IGNORE_SECURITY);
+            SharedPreferences prefs = moduleCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            clockAlign = prefs.getInt("clock_align", clockAlign);
+            clockFontStyle = prefs.getInt("clock_font_style", clockFontStyle);
+            clockColorMode = prefs.getInt("clock_color_mode", clockColorMode);
+            clockCustomColor = prefs.getInt("clock_custom_color", clockCustomColor);
+            clockScale = prefs.getFloat("clock_scale", clockScale);
+            clockOffsetY = prefs.getFloat("clock_offset_y", clockOffsetY);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static int resolveClockColor(Context ctx, int defaultColor) {
+        switch (clockColorMode) {
+            case 1:
+                return Color.WHITE;
+            case 2:
+                try {
+                    if (Build.VERSION.SDK_INT >= 31 && ctx != null) {
+                        return ctx.getColor(android.R.color.system_accent1_100);
+                    }
+                } catch (Throwable ignored) {
+                }
+                return Color.parseColor("#D0BCFF");
+            case 3:
+                return clockCustomColor;
+            default:
+                return defaultColor;
+        }
+    }
+
+    public static Typeface resolveTypeface(Typeface base) {
+        switch (clockFontStyle) {
+            case 1:
+                return Typeface.create("sans-serif-thin", Typeface.NORMAL);
+            case 2:
+                return Typeface.create("sans-serif-black", Typeface.BOLD);
+            case 3:
+                return Typeface.create("monospace", Typeface.NORMAL);
+            default:
+                return base;
+        }
+    }
+
+    public static void applyAlignmentToTextView(TextView tv) {
+        if (tv == null) return;
+        int gravity;
+        int textAlign;
+        switch (clockAlign) {
+            case 1:
+                gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+                textAlign = View.TEXT_ALIGNMENT_VIEW_START;
+                break;
+            case 2:
+                gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+                textAlign = View.TEXT_ALIGNMENT_VIEW_END;
+                break;
+            default:
+                gravity = Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL;
+                textAlign = View.TEXT_ALIGNMENT_CENTER;
+                break;
+        }
+        if (tv.getGravity() != gravity) {
+            tv.setGravity(gravity);
+        }
+        if (tv.getTextAlignment() != textAlign) {
+            tv.setTextAlignment(textAlign);
+        }
+    }
+
+    public static void applyAlignmentToLinearLayout(LinearLayout ll) {
+        if (ll == null) return;
+        int gravity;
+        switch (clockAlign) {
+            case 1:
+                gravity = Gravity.START;
+                break;
+            case 2:
+                gravity = Gravity.END;
+                break;
+            default:
+                gravity = Gravity.CENTER_HORIZONTAL;
+                break;
+        }
+        if (ll.getGravity() != gravity) {
+            ll.setGravity(gravity);
+        }
+    }
+
+    public static void setHorizontalMargins(View v, int startMarginPx, int endMarginPx) {
+        if (v == null) return;
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+            if (mlp.getMarginStart() != startMarginPx || mlp.getMarginEnd() != endMarginPx) {
+                mlp.setMarginStart(startMarginPx);
+                mlp.setMarginEnd(endMarginPx);
+                v.setLayoutParams(mlp);
+            }
         }
     }
 }
