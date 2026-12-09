@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
@@ -14,6 +15,7 @@ import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 public class XposedInit implements IXposedHookLoadPackage {
@@ -25,7 +27,7 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     public static volatile boolean syncDateEnabled = true;
     public static volatile boolean hideLockEnabled = false;
-    public static volatile int clockAlign = 0;
+    public static volatile int clockAlign = 0; // 0 = стандарт (слева), 1 = центр, 2 = право
     public static volatile boolean ios8StatusBarEnabled = false;
     public static volatile boolean iosDockEnabled = false;
     public static volatile int dateFontWeight = 0;
@@ -63,27 +65,23 @@ public class XposedInit implements IXposedHookLoadPackage {
 
         if (!isSystemUI && !isLauncher) return;
 
-        XposedBridge.log("BetterLineage: Active in " + pkg);
+        XposedBridge.log("BetterLineage [Android 17]: Active in " + pkg);
         reloadPrefs();
 
-        XposedBridge.hookAllMethods(TextView.class, "onDraw", new XC_MethodHook() {
+        // Цепляемся к окну ОДИН РАЗ при аттаче, без тяжелого хука на каждый TextView.onDraw
+        XposedHelpers.findAndHookMethod(View.class, "onAttachedToWindow", new XC_MethodHook() {
             @Override
-            protected void beforeHookedMethod(MethodHookParam param) {
-                if (!(param.thisObject instanceof TextView)) return;
-                TextView tv = (TextView) param.thisObject;
-                if (!receiverRegistered) {
-                    ensureReceiver(tv.getContext());
-                }
-               
-                if (isSystemUI) {
-                    UiHooks.interceptEarlyView(tv);
+            protected void afterHookedMethod(MethodHookParam param) {
+                View v = (View) param.thisObject;
+                if (!receiverRegistered && v.getContext() != null) {
+                    ensureReceiver(v.getContext());
                 }
 
-                View root = tv.getRootView();
+                View root = v.getRootView();
                 if (root instanceof ViewGroup && !"bl_attached".equals(root.getTag())) {
                     ViewGroup rootGroup = (ViewGroup) root;
                     if (isSystemUI) {
-                        UiHooks.attachOptimizedSystemUi(rootGroup);
+                        UiHooks.attachOptimizedSystemUi(rootGroup, lpparam.classLoader);
                     } else if (isLauncher) {
                         UiHooks.attachLauncherDockSync(rootGroup);
                     }
@@ -92,48 +90,53 @@ public class XposedInit implements IXposedHookLoadPackage {
         });
 
         if (isSystemUI) {
-            XposedBridge.hookAllMethods(TextView.class, "setTextColor", new XC_MethodHook() {
+            // Хукаем состояние Doze / AOD в Android 17 SystemUI для идеальной плавности на AOD
+            UiHooks.hookDozeState(lpparam.classLoader);
+
+            XposedHelpers.findAndHookMethod(TextView.class, "setTextColor", int.class, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    if (param.thisObject instanceof TextView) {
-                        TextView tv = (TextView) param.thisObject;
-                        if (syncDateEnabled && "ios8_synced_date".equals(tv.getTag()) && UiHooks.currentClockColor != Color.TRANSPARENT) {
-                            if (param.args.length == 1 && param.args[0] instanceof Integer) {
-                                param.args[0] = UiHooks.currentClockColor;
-                            }
-                        }
+                    TextView tv = (TextView) param.thisObject;
+                    if (syncDateEnabled && "ios8_synced_date".equals(tv.getTag())
+                            && UiHooks.currentClockColor != Color.TRANSPARENT) {
+                        param.args[0] = UiHooks.currentClockColor;
                     }
                 }
             });
 
-            XposedBridge.hookAllMethods(TextView.class, "setTypeface", new XC_MethodHook() {
+            XposedHelpers.findAndHookMethod(TextView.class, "setTypeface", Typeface.class, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    if (param.thisObject instanceof TextView) {
-                        TextView tv = (TextView) param.thisObject;
-                        if (syncDateEnabled && "ios8_synced_date".equals(tv.getTag()) && UiHooks.currentClockFont != null) {
-                            if (param.args.length >= 1) {
-                               param.args[0] = UiHooks.currentClockFont;
-                            }
-                        }
+                    TextView tv = (TextView) param.thisObject;
+                    if (syncDateEnabled && "ios8_synced_date".equals(tv.getTag())
+                            && UiHooks.currentClockFont != null) {
+                        param.args[0] = UiHooks.resolveDateTypeface(UiHooks.currentClockFont);
                     }
                 }
             });
 
-            try {
-                XposedBridge.hookAllMethods(View.class, "setTranslationX", new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof View && param.args.length == 1 && param.args[0] instanceof Float) {
-                            Object tag = ((View) param.thisObject).getTag();
-                            if ("ios8_main_clock".equals(tag)) {
-                                param.args[0] = UiHooks.targetClockX;
-                            }
+            // Перехватываем setTranslationX мягко: сохраняем системный сдвиг (Burn-in на AOD) + добавляем наш
+            XposedHelpers.findAndHookMethod(View.class, "setTranslationX", float.class, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    View v = (View) param.thisObject;
+                    Object tag = v.getTag();
+                    float incomingX = (Float) param.args[0];
+
+                    if ("ios8_main_clock".equals(tag)) {
+                        if (!UiHooks.isInternalTranslation) {
+                            // Система (например, AOD burn-in protection) пытается сдвинуть часы — запоминаем её дельту
+                            UiHooks.systemClockBurnInX = incomingX;
+                            param.args[0] = incomingX + UiHooks.effectiveClockShiftX;
+                        }
+                    } else if ("ios8_synced_date".equals(tag)) {
+                        if (!UiHooks.isInternalTranslation) {
+                            UiHooks.systemDateBurnInX = incomingX;
+                            param.args[0] = incomingX + UiHooks.effectiveDateShiftX;
                         }
                     }
-                });
-            } catch (Throwable ignored) {
-            }
+                }
+            });
         }
     }
 
@@ -152,6 +155,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         syncDateEnabled = intent.getBooleanExtra("ls_sync_date", syncDateEnabled);
                         hideLockEnabled = intent.getBooleanExtra("ls_hide_lock", hideLockEnabled);
                         clockAlign = intent.getIntExtra("ls_clock_align", clockAlign);
+                        dateFontWeight = intent.getIntExtra("ls_date_weight", dateFontWeight);
                         ios8StatusBarEnabled = intent.getBooleanExtra("sb_ios8_style", ios8StatusBarEnabled);
                         iosDockEnabled = intent.getBooleanExtra("dock_ios16", iosDockEnabled);
                     } else {
