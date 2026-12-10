@@ -8,11 +8,8 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -27,7 +24,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     public static final String PREFS_NAME = "customui_prefs";
     public static final String ACTION_SETTINGS_CHANGED = "com.sixstic.customui.ACTION_SETTINGS_CHANGED";
 
-    public static volatile int clockAlign = 0; // 0 = left/default, 1 = center, 2 = right
+    public static volatile int clockAlign = 0; // 0 = left, 1 = center, 2 = right
     public static volatile int clockFontStyle = 0;
     public static volatile int clockFontWeight = 400;
     public static volatile int clockColorMode = 0;
@@ -65,16 +62,17 @@ public class XposedInit implements IXposedHookLoadPackage {
             hookApplicationCreate(lpparam);
             UiHooks.hookSmoothAnimations(lpparam);
             UiHooks.hookDozeState(lpparam.classLoader);
-            hookSystemUiWindowAttach(lpparam.classLoader);
+            UiHooks.hookKeyguardSliceView(lpparam.classLoader);
+            hookSystemUiWindowAttach();
             return;
         }
 
         if (lpparam.packageName != null && lpparam.packageName.contains("launcher")) {
-            hookLauncherWindowAttach(lpparam.classLoader);
+            hookLauncherWindowAttach();
         }
     }
 
-    private void hookSystemUiWindowAttach(ClassLoader cl) {
+    private void hookSystemUiWindowAttach() {
         try {
             XposedHelpers.findAndHookMethod(
                     View.class,
@@ -100,7 +98,7 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
     }
 
-    private void hookLauncherWindowAttach(ClassLoader cl) {
+    private void hookLauncherWindowAttach() {
         try {
             XposedHelpers.findAndHookMethod(
                     View.class,
@@ -169,66 +167,29 @@ public class XposedInit implements IXposedHookLoadPackage {
     }
 
     private static void applyIntentExtras(Intent intent) {
-        if (intent.hasExtra("clock_align")) {
-            clockAlign = intent.getIntExtra("clock_align", clockAlign);
-        }
-        if (intent.hasExtra("clock_font_style")) {
-            clockFontStyle = intent.getIntExtra("clock_font_style", clockFontStyle);
-        }
-        if (intent.hasExtra("clock_font_weight")) {
-            clockFontWeight = intent.getIntExtra("clock_font_weight", clockFontWeight);
-        }
-        if (intent.hasExtra("clock_color_mode")) {
-            clockColorMode = intent.getIntExtra("clock_color_mode", clockColorMode);
-        }
-        if (intent.hasExtra("clock_custom_color")) {
-            clockCustomColor = intent.getIntExtra("clock_custom_color", clockCustomColor);
-        }
-        if (intent.hasExtra("clock_scale")) {
-            clockScale = intent.getFloatExtra("clock_scale", clockScale);
-        }
-        if (intent.hasExtra("clock_offset_y")) {
-            clockOffsetY = intent.getFloatExtra("clock_offset_y", clockOffsetY);
-        }
-        if (intent.hasExtra("clock_offset_x")) {
-            clockOffsetX = intent.getFloatExtra("clock_offset_x", clockOffsetX);
-        }
-        if (intent.hasExtra("sync_date_enabled")) {
-            syncDateEnabled = intent.getBooleanExtra("sync_date_enabled", syncDateEnabled);
-        }
-        if (intent.hasExtra("date_font_weight")) {
-            dateFontWeight = intent.getIntExtra("date_font_weight", dateFontWeight);
-        }
-        if (intent.hasExtra("date_color_mode")) {
-            dateColorMode = intent.getIntExtra("date_color_mode", dateColorMode);
-        }
-        if (intent.hasExtra("date_custom_color")) {
-            dateCustomColor = intent.getIntExtra("date_custom_color", dateCustomColor);
-        }
-        if (intent.hasExtra("date_scale")) {
-            dateScale = intent.getFloatExtra("date_scale", dateScale);
-        }
-        if (intent.hasExtra("date_offset_y")) {
-            dateOffsetY = intent.getFloatExtra("date_offset_y", dateOffsetY);
-        }
-        if (intent.hasExtra("hide_date_icon")) {
-            hideDateIcon = intent.getBooleanExtra("hide_date_icon", hideDateIcon);
-        }
-        if (intent.hasExtra("ios_dock_enabled")) {
-            iosDockEnabled = intent.getBooleanExtra("ios_dock_enabled", iosDockEnabled);
-        }
-        if (intent.hasExtra("ios_dock_radius_dp")) {
-            iosDockRadiusDp = intent.getIntExtra("ios_dock_radius_dp", iosDockRadiusDp);
-        }
-        if (intent.hasExtra("ios_dock_alpha")) {
-            iosDockAlpha = intent.getIntExtra("ios_dock_alpha", iosDockAlpha);
-        }
-        if (intent.hasExtra("ios_dock_bottom_margin_dp")) {
-            iosDockBottomMarginDp = intent.getIntExtra("ios_dock_bottom_margin_dp", iosDockBottomMarginDp);
-        }
-        if (intent.hasExtra("glass_player_enabled")) {
-            glassPlayerEnabled = intent.getBooleanExtra("glass_player_enabled", glassPlayerEnabled);
-        }
+        if (intent.hasExtra("clock_align")) clockAlign = intent.getIntExtra("clock_align", clockAlign);
+        if (intent.hasExtra("clock_font_style")) clockFontStyle = intent.getIntExtra("clock_font_style", clockFontStyle);
+        if (intent.hasExtra("clock_font_weight")) clockFontWeight = intent.getIntExtra("clock_font_weight", clockFontWeight);
+        if (intent.hasExtra("clock_color_mode")) clockColorMode = intent.getIntExtra("clock_color_mode", clockColorMode);
+        if (intent.hasExtra("clock_custom_color")) clockCustomColor = intent.getIntExtra("clock_custom_color", clockCustomColor);
+        if (intent.hasExtra("clock_scale")) clockScale = intent.getFloatExtra("clock_scale", clockScale);
+        if (intent.hasExtra("clock_offset_y")) clockOffsetY = intent.getFloatExtra("clock_offset_y", clockOffsetY);
+        if (intent.hasExtra("clock_offset_x")) clockOffsetX = intent.getFloatExtra("clock_offset_x", clockOffsetX);
+
+        if (intent.hasExtra("sync_date_enabled")) syncDateEnabled = intent.getBooleanExtra("sync_date_enabled", syncDateEnabled);
+        if (intent.hasExtra("date_font_weight")) dateFontWeight = intent.getIntExtra("date_font_weight", dateFontWeight);
+        if (intent.hasExtra("date_color_mode")) dateColorMode = intent.getIntExtra("date_color_mode", dateColorMode);
+        if (intent.hasExtra("date_custom_color")) dateCustomColor = intent.getIntExtra("date_custom_color", dateCustomColor);
+        if (intent.hasExtra("date_scale")) dateScale = intent.getFloatExtra("date_scale", dateScale);
+        if (intent.hasExtra("date_offset_y")) dateOffsetY = intent.getFloatExtra("date_offset_y", dateOffsetY);
+        if (intent.hasExtra("hide_date_icon")) hideDateIcon = intent.getBooleanExtra("hide_date_icon", hideDateIcon);
+
+        if (intent.hasExtra("ios_dock_enabled")) iosDockEnabled = intent.getBooleanExtra("ios_dock_enabled", iosDockEnabled);
+        if (intent.hasExtra("ios_dock_radius_dp")) iosDockRadiusDp = intent.getIntExtra("ios_dock_radius_dp", iosDockRadiusDp);
+        if (intent.hasExtra("ios_dock_alpha")) iosDockAlpha = intent.getIntExtra("ios_dock_alpha", iosDockAlpha);
+        if (intent.hasExtra("ios_dock_bottom_margin_dp")) iosDockBottomMarginDp = intent.getIntExtra("ios_dock_bottom_margin_dp", iosDockBottomMarginDp);
+
+        if (intent.hasExtra("glass_player_enabled")) glassPlayerEnabled = intent.getBooleanExtra("glass_player_enabled", glassPlayerEnabled);
     }
 
     public static void loadPrefsFromContext(Context ctx) {
@@ -292,64 +253,6 @@ public class XposedInit implements IXposedHookLoadPackage {
                 return Typeface.create("monospace", Typeface.NORMAL);
             default:
                 return base;
-        }
-    }
-
-    public static void applyAlignmentToTextView(TextView tv) {
-        if (tv == null) return;
-        int gravity;
-        int textAlign;
-        switch (clockAlign) {
-            case 1:
-                gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-                textAlign = View.TEXT_ALIGNMENT_VIEW_START;
-                break;
-            case 2:
-                gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-                textAlign = View.TEXT_ALIGNMENT_VIEW_END;
-                break;
-            default:
-                gravity = Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL;
-                textAlign = View.TEXT_ALIGNMENT_CENTER;
-                break;
-        }
-        if (tv.getGravity() != gravity) {
-            tv.setGravity(gravity);
-        }
-        if (tv.getTextAlignment() != textAlign) {
-            tv.setTextAlignment(textAlign);
-        }
-    }
-
-    public static void applyAlignmentToLinearLayout(LinearLayout ll) {
-        if (ll == null) return;
-        int gravity;
-        switch (clockAlign) {
-            case 1:
-                gravity = Gravity.START;
-                break;
-            case 2:
-                gravity = Gravity.END;
-                break;
-            default:
-                gravity = Gravity.CENTER_HORIZONTAL;
-                break;
-        }
-        if (ll.getGravity() != gravity) {
-            ll.setGravity(gravity);
-        }
-    }
-
-    public static void setHorizontalMargins(View v, int startMarginPx, int endMarginPx) {
-        if (v == null) return;
-        ViewGroup.LayoutParams lp = v.getLayoutParams();
-        if (lp instanceof ViewGroup.MarginLayoutParams) {
-            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
-            if (mlp.getMarginStart() != startMarginPx || mlp.getMarginEnd() != endMarginPx) {
-                mlp.setMarginStart(startMarginPx);
-                mlp.setMarginEnd(endMarginPx);
-                v.setLayoutParams(mlp);
-            }
         }
     }
 }
