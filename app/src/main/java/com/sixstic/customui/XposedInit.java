@@ -8,7 +8,6 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
-import android.view.View;
 import android.view.ViewGroup;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
@@ -54,7 +53,7 @@ public class XposedInit implements IXposedHookLoadPackage, IXposedHookZygoteInit
     private static volatile boolean receiverRegistered = false;
 
     @Override
-    public void initZygote(StartupParam startupParam) throws Throwable {
+    public void initZygote(IXposedHookZygoteInit.StartupParam startupParam) throws Throwable {
         xPrefs = new XSharedPreferences(MODULE_PACKAGE, PREFS_NAME);
         xPrefs.makeWorldReadable();
         reloadXPrefs();
