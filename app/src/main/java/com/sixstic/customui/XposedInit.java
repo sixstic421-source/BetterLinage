@@ -12,19 +12,21 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.IXposedHookZygoteInit;
 import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
-public class XposedInit implements IXposedHookLoadPackage {
+public class XposedInit implements IXposedHookLoadPackage, IXposedHookZygoteInit {
 
     public static final String MODULE_PACKAGE = "com.sixstic.customui";
     public static final String SYSTEMUI_PACKAGE = "com.android.systemui";
     public static final String PREFS_NAME = "customui_prefs";
     public static final String ACTION_SETTINGS_CHANGED = "com.sixstic.customui.ACTION_SETTINGS_CHANGED";
 
-    public static volatile int clockAlign = 0; // 0 = left, 1 = center, 2 = right
+    public static volatile int clockAlign = 0; // 0 = left/default, 1 = center, 2 = right
     public static volatile int clockFontStyle = 0;
     public static volatile int clockFontWeight = 400;
     public static volatile int clockColorMode = 0;
@@ -48,7 +50,48 @@ public class XposedInit implements IXposedHookLoadPackage {
 
     public static volatile boolean glassPlayerEnabled = false;
 
+    private static XSharedPreferences xPrefs;
     private static volatile boolean receiverRegistered = false;
+
+    @Override
+    public void initZygote(StartupParam startupParam) throws Throwable {
+        xPrefs = new XSharedPreferences(MODULE_PACKAGE, PREFS_NAME);
+        xPrefs.makeWorldReadable();
+        reloadXPrefs();
+    }
+
+    public static void reloadXPrefs() {
+        try {
+            if (xPrefs == null) {
+                xPrefs = new XSharedPreferences(MODULE_PACKAGE, PREFS_NAME);
+            }
+            xPrefs.reload();
+            clockAlign = xPrefs.getInt("clock_align", clockAlign);
+            clockFontStyle = xPrefs.getInt("clock_font_style", clockFontStyle);
+            clockFontWeight = xPrefs.getInt("clock_font_weight", clockFontWeight);
+            clockColorMode = xPrefs.getInt("clock_color_mode", clockColorMode);
+            clockCustomColor = xPrefs.getInt("clock_custom_color", clockCustomColor);
+            clockScale = xPrefs.getFloat("clock_scale", clockScale);
+            clockOffsetY = xPrefs.getFloat("clock_offset_y", clockOffsetY);
+            clockOffsetX = xPrefs.getFloat("clock_offset_x", clockOffsetX);
+
+            syncDateEnabled = xPrefs.getBoolean("sync_date_enabled", syncDateEnabled);
+            dateFontWeight = xPrefs.getInt("date_font_weight", dateFontWeight);
+            dateColorMode = xPrefs.getInt("date_color_mode", dateColorMode);
+            dateCustomColor = xPrefs.getInt("date_custom_color", dateCustomColor);
+            dateScale = xPrefs.getFloat("date_scale", dateScale);
+            dateOffsetY = xPrefs.getFloat("date_offset_y", dateOffsetY);
+            hideDateIcon = xPrefs.getBoolean("hide_date_icon", hideDateIcon);
+
+            iosDockEnabled = xPrefs.getBoolean("ios_dock_enabled", iosDockEnabled);
+            iosDockRadiusDp = xPrefs.getInt("ios_dock_radius_dp", iosDockRadiusDp);
+            iosDockAlpha = xPrefs.getInt("ios_dock_alpha", iosDockAlpha);
+            iosDockBottomMarginDp = xPrefs.getInt("ios_dock_bottom_margin_dp", iosDockBottomMarginDp);
+
+            glassPlayerEnabled = xPrefs.getBoolean("glass_player_enabled", glassPlayerEnabled);
+        } catch (Throwable ignored) {
+        }
+    }
 
     @Override
     public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
@@ -58,64 +101,37 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
 
         if (SYSTEMUI_PACKAGE.equals(lpparam.packageName)) {
-            XposedBridge.log("BetterLineage: Hooking SystemUI");
+            reloadXPrefs();
+            XposedBridge.log("BetterLineage: SystemUI loaded! align=" + clockAlign
+                    + " syncDate=" + syncDateEnabled + " hideIcon=" + hideDateIcon);
+
             hookApplicationCreate(lpparam);
             UiHooks.hookSmoothAnimations(lpparam);
             UiHooks.hookDozeState(lpparam.classLoader);
-            UiHooks.hookKeyguardSliceView(lpparam.classLoader);
-            hookSystemUiWindowAttach();
+            UiHooks.hookClockAndSliceDirect(lpparam.classLoader);
             return;
         }
 
         if (lpparam.packageName != null && lpparam.packageName.contains("launcher")) {
-            hookLauncherWindowAttach();
+            reloadXPrefs();
+            hookLauncherWindowAttach(lpparam.classLoader);
         }
     }
 
-    private void hookSystemUiWindowAttach() {
+    private void hookLauncherWindowAttach(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod(
-                    View.class,
-                    "onAttachedToWindow",
-                    new XC_MethodHook() {
-                        @Override
-                        protected void afterHookedMethod(MethodHookParam param) {
-                            if (!(param.thisObject instanceof ViewGroup)) return;
-                            ViewGroup vg = (ViewGroup) param.thisObject;
-                            if (vg.getParent() == null || vg.getClass().getName().contains("NotificationShadeWindowView")) {
-                                Context ctx = vg.getContext();
-                                if (ctx != null && SYSTEMUI_PACKAGE.equals(ctx.getPackageName())) {
-                                    loadPrefsFromContext(ctx);
-                                    registerSettingsReceiver(ctx);
-                                    UiHooks.attachOptimizedSystemUi(vg);
-                                }
-                            }
-                        }
+            Class<?> viewGroupCls = XposedHelpers.findClass("android.view.ViewGroup", cl);
+            XposedBridge.hookAllMethods(viewGroupCls, "onAttachedToWindow", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    ViewGroup vg = (ViewGroup) param.thisObject;
+                    if (vg.getParent() == null && vg.getContext() != null) {
+                        loadPrefsFromContext(vg.getContext());
+                        registerSettingsReceiver(vg.getContext());
+                        UiHooks.attachLauncherDockSync(vg);
                     }
-            );
-        } catch (Throwable t) {
-            XposedBridge.log("BetterLineage: hookSystemUiWindowAttach error: " + t);
-        }
-    }
-
-    private void hookLauncherWindowAttach() {
-        try {
-            XposedHelpers.findAndHookMethod(
-                    View.class,
-                    "onAttachedToWindow",
-                    new XC_MethodHook() {
-                        @Override
-                        protected void afterHookedMethod(MethodHookParam param) {
-                            if (!(param.thisObject instanceof ViewGroup)) return;
-                            ViewGroup vg = (ViewGroup) param.thisObject;
-                            if (vg.getParent() == null && vg.getContext() != null) {
-                                loadPrefsFromContext(vg.getContext());
-                                registerSettingsReceiver(vg.getContext());
-                                UiHooks.attachLauncherDockSync(vg);
-                            }
-                        }
-                    }
-            );
+                }
+            });
         } catch (Throwable t) {
             XposedBridge.log("BetterLineage: hookLauncherWindowAttach error: " + t);
         }
@@ -139,6 +155,12 @@ public class XposedInit implements IXposedHookLoadPackage {
         }
     }
 
+    public static void ensureReceiverAndPrefs(Context ctx) {
+        if (ctx == null) return;
+        loadPrefsFromContext(ctx);
+        registerSettingsReceiver(ctx);
+    }
+
     private static void registerSettingsReceiver(final Context ctx) {
         if (receiverRegistered || ctx == null) return;
         try {
@@ -151,6 +173,7 @@ public class XposedInit implements IXposedHookLoadPackage {
                         applyIntentExtras(intent);
                     }
                     loadPrefsFromContext(appCtx);
+                    XposedBridge.log("BetterLineage: Settings updated! align=" + clockAlign);
                     UiHooks.forceRefreshNow();
                 }
             };
@@ -193,6 +216,7 @@ public class XposedInit implements IXposedHookLoadPackage {
     }
 
     public static void loadPrefsFromContext(Context ctx) {
+        reloadXPrefs();
         if (ctx == null) return;
         try {
             Context moduleCtx = ctx.createPackageContext(MODULE_PACKAGE, Context.CONTEXT_IGNORE_SECURITY);
