@@ -36,6 +36,9 @@ public class UiHooks {
     private static final Interpolator IOS_EASE_OUT = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
 
     private static volatile long lastScanMs = 0L;
+    private static volatile long lastPrefReloadMs = 0L;
+    private static volatile boolean loggedFirstHit = false;
+
     private static final List<WeakReference<TextView>> clockPartRefs = new ArrayList<>();
     private static volatile WeakReference<TextView> primaryDateRef = new WeakReference<>(null);
     private static final List<WeakReference<TextView>> extraDateTexts = new ArrayList<>();
@@ -91,7 +94,79 @@ public class UiHooks {
         }
     }
 
-    public static void hookKeyguardSliceView(ClassLoader cl) {
+    public static void hookClockAndSliceDirect(ClassLoader cl) {
+        // 1. РџСЂСЏРјРѕР№ С…СѓРє РЅР° FlexClockTextView Рё РµРіРѕ СЂРѕРґРёС‚РµР»СЏ DigitalClockTextView
+        String[] clockClasses = new String[]{
+                "com.android.systemui.shared.clocks.view.FlexClockTextView",
+                "com.android.systemui.customization.clocks.view.DigitalClockTextView",
+                "com.android.systemui.shared.clocks.AnimatableClockView"
+        };
+        for (String clsName : clockClasses) {
+            try {
+                Class<?> cls = XposedHelpers.findClass(clsName, cl);
+                XposedBridge.hookAllConstructors(cls, new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.thisObject instanceof TextView) {
+                            TextView tv = (TextView) param.thisObject;
+                            XposedInit.ensureReceiverAndPrefs(tv.getContext());
+                            registerClockPart(tv);
+                            attachToRootFromChild(tv);
+                        }
+                    }
+                });
+                XposedBridge.hookAllMethods(cls, "onAttachedToWindow", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.thisObject instanceof TextView) {
+                            TextView tv = (TextView) param.thisObject;
+                            XposedInit.ensureReceiverAndPrefs(tv.getContext());
+                            registerClockPart(tv);
+                            attachToRootFromChild(tv);
+                        }
+                    }
+                });
+                XposedBridge.hookAllMethods(cls, "onDraw", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (param.thisObject instanceof TextView) {
+                            TextView tv = (TextView) param.thisObject;
+                            registerClockPart(tv);
+                            attachToRootFromChild(tv);
+                        }
+                    }
+                });
+                XposedBridge.log("BetterLineage: Hooked clock class " + clsName);
+            } catch (Throwable t) {
+                XposedBridge.log("BetterLineage: Clock class skip " + clsName + ": " + t.getMessage());
+            }
+        }
+
+        // 2. РџСЂСЏРјРѕР№ С…СѓРє РЅР° KeyguardSliceView Рё KeyguardSliceTextView
+        try {
+            Class<?> sliceViewCls = XposedHelpers.findClass("com.android.keyguard.KeyguardSliceView", cl);
+            XposedBridge.hookAllMethods(sliceViewCls, "onFinishInflate", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof View) {
+                        attachToRootFromChild((View) param.thisObject);
+                    }
+                }
+            });
+            XposedBridge.hookAllMethods(sliceViewCls, "showSlice", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof View) {
+                        attachToRootFromChild((View) param.thisObject);
+                        lastScanMs = 0L;
+                    }
+                }
+            });
+            XposedBridge.log("BetterLineage: Hooked KeyguardSliceView");
+        } catch (Throwable t) {
+            XposedBridge.log("BetterLineage: KeyguardSliceView hook error: " + t.getMessage());
+        }
+
         try {
             Class<?> sliceTvCls = XposedHelpers.findClass(
                     "com.android.keyguard.KeyguardSliceView$KeyguardSliceTextView", cl);
@@ -130,8 +205,26 @@ public class UiHooks {
                         }
                     }
             );
+            XposedBridge.log("BetterLineage: Hooked KeyguardSliceTextView");
         } catch (Throwable t) {
-            XposedBridge.log("BetterLineage: hookKeyguardSliceView error: " + t);
+            XposedBridge.log("BetterLineage: KeyguardSliceTextView hook error: " + t.getMessage());
+        }
+    }
+
+    private static void registerClockPart(TextView tv) {
+        if (tv == null) return;
+        for (WeakReference<TextView> ref : clockPartRefs) {
+            if (ref.get() == tv) return;
+        }
+        clockPartRefs.add(new WeakReference<>(tv));
+        lastScanMs = 0L;
+    }
+
+    private static void attachToRootFromChild(View child) {
+        if (child == null) return;
+        View rootView = child.getRootView();
+        if (rootView instanceof ViewGroup) {
+            attachOptimizedSystemUi((ViewGroup) rootView);
         }
     }
 
@@ -146,16 +239,20 @@ public class UiHooks {
 
     public static void forceRefreshNow() {
         lastScanMs = 0L;
+        lastPrefReloadMs = 0L;
     }
 
     public static void attachOptimizedSystemUi(final ViewGroup root) {
-        if (root == null || !"com.android.systemui".equals(root.getContext().getPackageName())) return;
+        if (root == null || root.getContext() == null) return;
+        if (!"com.android.systemui".equals(root.getContext().getPackageName())) return;
         if ("bl_attached".equals(root.getTag())) return;
         root.setTag("bl_attached");
 
         if (root.getClass().getName().contains("StatusBarWindowView")) {
             return;
         }
+
+        XposedBridge.log("BetterLineage: Attached PreDrawListener to root=" + root.getClass().getName());
 
         final Context context = root.getContext();
         final float density = context.getResources().getDisplayMetrics().density;
@@ -167,7 +264,14 @@ public class UiHooks {
             @Override
             public boolean onPreDraw() {
                 long now = System.currentTimeMillis();
-                List<TextView> activeClocks = getActiveClockParts();
+
+                // РџРµСЂРёРѕРґРёС‡РµСЃРєРё РїРѕРґС‚СЏРіРёРІР°РµРј Р°РєС‚СѓР°Р»СЊРЅС‹Рµ РЅР°СЃС‚СЂРѕР№РєРё РёР· XSharedPreferences РЅР° СЃР»СѓС‡Р°Р№ РµСЃР»Рё broadcast РЅРµ РґРѕС€С‘Р»
+                if (now - lastPrefReloadMs > 1500L) {
+                    lastPrefReloadMs = now;
+                    XposedInit.reloadXPrefs();
+                }
+
+                List<TextView> activeClocks = getActiveClockParts(statusBarLimitPx, context.getResources().getDisplayMetrics().heightPixels * 0.65f);
                 TextView dateTv = primaryDateRef.get();
 
                 boolean needRescan = activeClocks.isEmpty() || (dateTv == null || !dateTv.isAttachedToWindow());
@@ -175,7 +279,7 @@ public class UiHooks {
                 if ((needRescan && now - lastScanMs > 120L) || (now - lastScanMs > 600L)) {
                     lastScanMs = now;
                     scanKeyguardElements(root, context, density, minClockSizePx, statusBarLimitPx);
-                    activeClocks = getActiveClockParts();
+                    activeClocks = getActiveClockParts(statusBarLimitPx, context.getResources().getDisplayMetrics().heightPixels * 0.65f);
                     dateTv = primaryDateRef.get();
                 }
 
@@ -183,6 +287,13 @@ public class UiHooks {
 
                 TextView leadClock = activeClocks.get(0);
                 int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+
+                if (!loggedFirstHit) {
+                    loggedFirstHit = true;
+                    XposedBridge.log("BetterLineage: Active clock found! count=" + activeClocks.size()
+                            + " text=" + leadClock.getText() + " align=" + XposedInit.clockAlign
+                            + " dateFound=" + (dateTv != null));
+                }
 
                 float effectiveDoze = dozeAmount;
                 if (effectiveDoze <= 0.01f) {
@@ -252,11 +363,26 @@ public class UiHooks {
         });
     }
 
-    private static List<TextView> getActiveClockParts() {
-        List<TextView> result = new ArrayList<>();
+    private static List<TextView> getActiveClockParts(float statusBarLimitPx, float bottomLimitPx) {
+        List<TextView> candidates = new ArrayList<>();
+        float maxTextSize = 0f;
+        int[] loc = new int[2];
+
         for (WeakReference<TextView> ref : clockPartRefs) {
             TextView tv = ref.get();
-            if (tv != null && tv.isAttachedToWindow() && tv.isShown() && tv.getWidth() > 0) {
+            if (tv == null || !tv.isAttachedToWindow() || !tv.isShown() || tv.getWidth() <= 0) continue;
+            tv.getLocationOnScreen(loc);
+            float topY = loc[1] - tv.getTranslationY();
+            if (topY <= statusBarLimitPx || topY >= bottomLimitPx) continue;
+            if (tv.getTextSize() > maxTextSize) {
+                maxTextSize = tv.getTextSize();
+            }
+            candidates.add(tv);
+        }
+
+        List<TextView> result = new ArrayList<>();
+        for (TextView tv : candidates) {
+            if (Math.abs(tv.getTextSize() - maxTextSize) < 4f) {
                 result.add(tv);
             }
         }
@@ -442,7 +568,7 @@ public class UiHooks {
             String clsName = tv.getClass().getSimpleName();
             String resName = getResName(tv);
 
-            boolean isClockClass = clsName.contains("FlexClock") || clsName.contains("AnimatableClock");
+            boolean isClockClass = clsName.contains("FlexClock") || clsName.contains("DigitalClock") || clsName.contains("AnimatableClock");
             boolean isClockText = (text.contains(":") && text.length() <= 8) || (text.length() == 2 && TextUtilsIsDigits(text));
             if ((isClockClass || isClockText || (resName.contains("clock") && !resName.contains("status")))
                     && tv.getTextSize() >= minClockSizePx) {
@@ -453,11 +579,10 @@ public class UiHooks {
             }
         }
 
-        clockPartRefs.clear();
         TextView primaryClock = null;
         for (TextView part : foundClockParts) {
             if (Math.abs(part.getTextSize() - maxTextSize) < 4f) {
-                clockPartRefs.add(new WeakReference<>(part));
+                registerClockPart(part);
                 if (primaryClock == null) primaryClock = part;
             }
         }
