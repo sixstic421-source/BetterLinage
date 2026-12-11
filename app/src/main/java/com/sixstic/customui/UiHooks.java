@@ -1,9 +1,13 @@
 package com.sixstic.customui;
 
+import android.appwidget.AppWidgetHostView;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -27,11 +31,12 @@ public class UiHooks {
     private static WeakReference<ViewGroup> keyguardStatusBarRef = new WeakReference<>(null);
     private static WeakReference<ViewGroup> shadeHeaderRef = new WeakReference<>(null);
     private static WeakReference<View> bottomLockRef = new WeakReference<>(null);
+    private static WeakReference<ViewGroup> launcherRootRef = new WeakReference<>(null);
 
+    private static volatile boolean dockNeedsRefresh = true;
     private static final HashMap<String, Integer> ID_CACHE = new HashMap<>();
 
     public static void initLegacyStatusBarHooks(ClassLoader classLoader) {
-        // 1. РћСЃРЅРѕРІРЅРѕР№ СЃС‚Р°С‚СѓСЃ-Р±Р°СЂ (СЂР°Р±РѕС‡РёР№ СЃС‚РѕР» / РїСЂРёР»РѕР¶РµРЅРёСЏ)
         hookViewInflate(classLoader,
                 "com.android.systemui.statusbar.phone.PhoneStatusBarView",
                 root -> {
@@ -42,7 +47,6 @@ public class UiHooks {
                     }
                 });
 
-        // 2. Р­РєСЂР°РЅ Р±Р»РѕРєРёСЂРѕРІРєРё (СЃРµС‚СЊ/Wi-Fi СЃР»РµРІР° + Р·Р°РјРѕРє РїРѕ С†РµРЅС‚СЂСѓ СЃС‚Р°С‚СѓСЃ-Р±Р°СЂР°)
         hookViewInflate(classLoader,
                 "com.android.systemui.statusbar.phone.KeyguardStatusBarView",
                 root -> {
@@ -53,18 +57,25 @@ public class UiHooks {
                     }
                 });
 
-        // 3. РџРѕР»РЅРѕРµ СЃРєСЂС‹С‚РёРµ РЅРёР¶РЅРµРіРѕ Р·Р°РјРєР° РЅР° СЌРєСЂР°РЅРµ Р±Р»РѕРєРёСЂРѕРІРєРё (РїРѕ РЅР°СЃС‚СЂРѕР№РєРµ KEY_LS_HIDE_LOCK)
         hookBottomLockIcon(classLoader);
-
-        // 4. РќР°РјРµСЂС‚РІРѕ Р±Р»РѕРєРёСЂСѓРµРј СѓРІРµР»РёС‡РµРЅРёРµ С€СЂРёС„С‚Р° Рё РјР°СЃС€С‚Р°Р±Р° (scaleX/scaleY) С‡Р°СЃРѕРІ РІ С€С‚РѕСЂРєРµ
         hookShadeClockTextSize();
         hookShadeClockScale();
-
-        // 5. РћС‚РєСЂС‹С‚Р°СЏ Рё РєРѕРјРїР°РєС‚РЅР°СЏ С€С‚РѕСЂРєР°: РґР°С‚Р° СЃР»РµРІР°, С‡Р°СЃС‹ СЃС‚СЂРѕРіРѕ РїРѕ С†РµРЅС‚СЂСѓ РІ СЂСЏРґ СЃ РґР°С‚РѕР№
         hookShadeHeader(classLoader);
     }
 
     public static void onSettingsUpdated() {
+        dockNeedsRefresh = true;
+
+        ViewGroup launcherRoot = launcherRootRef.get();
+        if (launcherRoot != null && launcherRoot.isAttachedToWindow()) {
+            launcherRoot.post(() -> {
+                View hotseat = findViewByResName(launcherRoot, "hotseat");
+                if (hotseat != null) {
+                    updateDockAppearance(launcherRoot, hotseat, true);
+                }
+            });
+        }
+
         ViewGroup mainSb = phoneStatusBarRef.get();
         if (mainSb != null && mainSb.isAttachedToWindow()) {
             mainSb.post(() -> {
@@ -129,12 +140,12 @@ public class UiHooks {
                             action.run((ViewGroup) param.thisObject);
                         }
                     } catch (Throwable inner) {
-                        XposedBridge.log("BetterLineage [РћС€РёР±РєР° " + className + "]: " + inner);
+                        XposedBridge.log("BetterLineage [Error " + className + "]: " + inner);
                     }
                 }
             });
         } catch (Throwable t) {
-            XposedBridge.log("BetterLineage [РљР»Р°СЃСЃ РЅРµ РЅР°Р№РґРµРЅ " + className + "]: " + t.getMessage());
+            XposedBridge.log("BetterLineage [Not found " + className + "]: " + t.getMessage());
         }
     }
 
@@ -268,7 +279,7 @@ public class UiHooks {
                                 }
                             }
                         } catch (Throwable inner) {
-                            XposedBridge.log("BetterLineage [РћС€РёР±РєР° ShadeHeader]: " + inner);
+                            XposedBridge.log("BetterLineage [Error ShadeHeader]: " + inner);
                         }
                     }
                 });
@@ -504,39 +515,253 @@ public class UiHooks {
         }
     }
 
+    // =========================================================================
+    // РР”Р•РђР›Р¬РќРћР• Р’Р«Р РђР’РќРР’РђРќРР• Р”РћРљ-РџРђРќР•Р›Р РџРћ Р’РР”Р–Р•РўРЈ GOOGLE + MONET / CUSTOM Р¦Р’Р•Рў
+    // =========================================================================
+
     public static void attachLauncherDockSync(final ViewGroup root) {
-        if (root == null || "bl_attached".equals(root.getTag())) return;
+        if (root == null) return;
+        launcherRootRef = new WeakReference<>(root);
+        if ("bl_attached".equals(root.getTag())) return;
         root.setTag("bl_attached");
-        final float density = root.getContext().getResources().getDisplayMetrics().density;
+
         root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             private long lastCheck = 0L;
             private WeakReference<View> hotseatRef = new WeakReference<>(null);
+            private String lastSignature = "";
 
             @Override
             public boolean onPreDraw() {
                 long now = System.currentTimeMillis();
-                if (now - lastCheck > 500L) {
-                    lastCheck = now;
-                    hotseatRef = new WeakReference<>(findViewByResName(root, "hotseat"));
-                }
                 View hotseat = hotseatRef.get();
-                if (hotseat == null) return true;
-                if (!XposedInit.iosDockEnabled) {
-                    if (hotseat.getBackground() instanceof GradientDrawable) hotseat.setBackground(null);
+                if (hotseat == null || now - lastCheck > 400L) {
+                    lastCheck = now;
+                    hotseat = findViewByResName(root, "hotseat");
+                    hotseatRef = new WeakReference<>(hotseat);
+                }
+                if (hotseat == null || hotseat.getWidth() <= 0 || hotseat.getHeight() <= 0) {
                     return true;
                 }
-                if (!(hotseat.getBackground() instanceof GradientDrawable)) {
-                    GradientDrawable dockBg = new GradientDrawable();
-                    dockBg.setShape(GradientDrawable.RECTANGLE);
-                    dockBg.setCornerRadius(28f * density);
-                    dockBg.setColor(Color.argb(95, 255, 255, 255));
-                    dockBg.setStroke((int) (1f * density), Color.argb(60, 255, 255, 255));
-                    hotseat.setPadding((int) (12f * density), (int) (6f * density), (int) (12f * density), (int) (6f * density));
-                    hotseat.setBackground(dockBg);
+
+                if (!XposedInit.iosDockEnabled) {
+                    if (hotseat.getBackground() instanceof LayerDrawable || hotseat.getBackground() instanceof GradientDrawable) {
+                        hotseat.setBackground(null);
+                        lastSignature = "";
+                    }
+                    return true;
+                }
+
+                String sig = buildDockSignature(root, hotseat);
+                if (dockNeedsRefresh || !sig.equals(lastSignature) || !(hotseat.getBackground() instanceof LayerDrawable)) {
+                    dockNeedsRefresh = false;
+                    lastSignature = sig;
+                    updateDockAppearance(root, hotseat, false);
                 }
                 return true;
             }
         });
+    }
+
+    private static String buildDockSignature(ViewGroup root, View hotseat) {
+        int[] hsLoc = new int[2];
+        hotseat.getLocationOnScreen(hsLoc);
+        View widget = findGoogleSearchWidget(root);
+        int wLeft = widget != null ? getScreenLeft(widget) : -1;
+        int wRight = widget != null ? (wLeft + widget.getWidth()) : -1;
+        return XposedInit.dockColorMode + "|" + XposedInit.dockCustomColor + "|"
+                + XposedInit.dockAlpha + "|" + XposedInit.dockRadius + "|"
+                + XposedInit.dockPaddingV + "|" + XposedInit.dockOffsetH + "|"
+                + hsLoc[0] + "|" + hsLoc[1] + "|" + hotseat.getWidth() + "|" + hotseat.getHeight()
+                + "|" + wLeft + "|" + wRight;
+    }
+
+    private static void updateDockAppearance(ViewGroup root, View hotseat, boolean force) {
+        Context ctx = hotseat.getContext();
+        float density = ctx.getResources().getDisplayMetrics().density;
+
+        int[] hsLoc = new int[2];
+        hotseat.getLocationOnScreen(hsLoc);
+        int hsLeft = hsLoc[0];
+        int hsTop = hsLoc[1];
+        int hsWidth = hotseat.getWidth();
+        int hsHeight = hotseat.getHeight();
+        if (hsWidth <= 0 || hsHeight <= 0) return;
+
+        // 1. РќР°С…РѕРґРёРј СЂРµР°Р»СЊРЅС‹Рµ РіСЂР°РЅРёС†С‹ РёРєРѕРЅРѕРє РІРЅСѓС‚СЂРё hotseat (С‡С‚РѕР±С‹ РІРµСЂС… Рё РЅРёР· Р±С‹Р»Рё СЃС‚СЂРѕРіРѕ СЃРёРјРјРµС‚СЂРёС‡РЅС‹)
+        int[] iconsBounds = new int[]{Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        collectDockIconBounds(hotseat, iconsBounds);
+
+        int padV = Math.round(XposedInit.dockPaddingV * density);
+        int insetTop;
+        int insetBottom;
+
+        if (iconsBounds[1] != Integer.MAX_VALUE && iconsBounds[3] > iconsBounds[1]) {
+            int desiredTopScreen = iconsBounds[1] - padV;
+            int desiredBottomScreen = iconsBounds[3] + padV;
+            insetTop = Math.max(0, desiredTopScreen - hsTop);
+            insetBottom = Math.max(0, (hsTop + hsHeight) - desiredBottomScreen);
+        } else {
+            insetTop = Math.max(0, hotseat.getPaddingTop() - padV);
+            insetBottom = Math.max(0, hotseat.getPaddingBottom() - padV);
+        }
+
+        // 2. РРґРµР°Р»СЊРЅРѕРµ РІС‹СЂР°РІРЅРёРІР°РЅРёРµ Р»РµРІРѕРіРѕ Рё РїСЂР°РІРѕРіРѕ РєСЂР°СЏ РїРѕ РІРёРґР¶РµС‚Сѓ Google (РёР»Рё СЃРµС‚РєРµ Workspace)
+        View targetRef = findGoogleSearchWidget(root);
+        if (targetRef == null) {
+            targetRef = findWorkspaceCellLayout(root);
+        }
+
+        int fineOffsetPx = Math.round(XposedInit.dockOffsetH * density);
+        int insetLeft;
+        int insetRight;
+
+        if (targetRef != null && targetRef.getWidth() > 0) {
+            int[] refLoc = new int[2];
+            targetRef.getLocationOnScreen(refLoc);
+            int targetLeft = refLoc[0] + targetRef.getPaddingLeft();
+            int targetRight = refLoc[0] + targetRef.getWidth() - targetRef.getPaddingRight();
+
+            insetLeft = Math.max(0, (targetLeft - hsLeft) - fineOffsetPx);
+            insetRight = Math.max(0, ((hsLeft + hsWidth) - targetRight) - fineOffsetPx);
+        } else {
+            int defaultSide = Math.round(16f * density) - fineOffsetPx;
+            insetLeft = Math.max(0, defaultSide);
+            insetRight = Math.max(0, defaultSide);
+        }
+
+        // Р—Р°С‰РёС‚Р° РѕС‚ СЃС…Р»РѕРїС‹РІР°РЅРёСЏ
+        if (insetLeft + insetRight >= hsWidth - Math.round(40f * density)) {
+            insetLeft = Math.round(12f * density);
+            insetRight = Math.round(12f * density);
+        }
+        if (insetTop + insetBottom >= hsHeight - Math.round(24f * density)) {
+            insetTop = 0;
+            insetBottom = 0;
+        }
+
+        // 3. Р’С‹С‡РёСЃР»СЏРµРј РёС‚РѕРіРѕРІС‹Р№ С†РІРµС‚ (Default / Monet / Custom) Рё Р°Р»СЊС„Р°-РєР°РЅР°Р»
+        int baseColor = resolveDockBaseColor(ctx);
+        int alpha255 = Math.max(0, Math.min(255, Math.round((XposedInit.dockAlpha / 100f) * 255f)));
+        int finalFillColor = (baseColor & 0x00FFFFFF) | (alpha255 << 24);
+
+        int strokeAlpha = Math.min(90, Math.round(alpha255 * 0.45f) + 18);
+        int strokeColor = isDarkTheme(ctx)
+                ? Color.argb(strokeAlpha, 255, 255, 255)
+                : Color.argb(strokeAlpha, 255, 255, 255);
+
+        GradientDrawable pill = new GradientDrawable();
+        pill.setShape(GradientDrawable.RECTANGLE);
+        pill.setCornerRadius(XposedInit.dockRadius * density);
+        pill.setColor(finalFillColor);
+        pill.setStroke(Math.max(1, Math.round(1f * density)), strokeColor);
+
+        LayerDrawable layer = new LayerDrawable(new Drawable[]{pill});
+        layer.setLayerInset(0, insetLeft, insetTop, insetRight, insetBottom);
+        hotseat.setBackground(layer);
+    }
+
+    private static int resolveDockBaseColor(Context ctx) {
+        int mode = XposedInit.dockColorMode;
+        boolean dark = isDarkTheme(ctx);
+
+        if (mode == 1) { // Monet (Material You)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    int resId = dark
+                            ? android.R.color.system_neutral1_800
+                            : android.R.color.system_accent1_100;
+                    return ctx.getColor(resId);
+                } catch (Throwable ignored) {
+                }
+            }
+            return dark ? Color.rgb(32, 33, 36) : Color.rgb(240, 244, 249);
+        } else if (mode == 2) { // Custom HEX
+            try {
+                String hex = XposedInit.dockCustomColor.trim();
+                if (!hex.startsWith("#")) hex = "#" + hex;
+                return Color.parseColor(hex);
+            } catch (Throwable ignored) {
+                return Color.rgb(32, 33, 36);
+            }
+        }
+
+        // Default (0)
+        return dark ? Color.rgb(28, 28, 30) : Color.rgb(255, 255, 255);
+    }
+
+    private static boolean isDarkTheme(Context ctx) {
+        int nightModeFlags = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return nightModeFlags == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private static void collectDockIconBounds(View v, int[] outBounds) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return;
+        String clsName = v.getClass().getName();
+        if (v instanceof TextView || clsName.contains("BubbleTextView") || clsName.contains("FolderIcon")) {
+            if (v.getWidth() > 0 && v.getHeight() > 0) {
+                int[] loc = new int[2];
+                v.getLocationOnScreen(loc);
+                if (loc[0] < outBounds[0]) outBounds[0] = loc[0];
+                if (loc[1] < outBounds[1]) outBounds[1] = loc[1];
+                if (loc[0] + v.getWidth() > outBounds[2]) outBounds[2] = loc[0] + v.getWidth();
+                if (loc[1] + v.getHeight() > outBounds[3]) outBounds[3] = loc[1] + v.getHeight();
+            }
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                collectDockIconBounds(vg.getChildAt(i), outBounds);
+            }
+        }
+    }
+
+    private static View findGoogleSearchWidget(View v) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return null;
+        if (v instanceof AppWidgetHostView) {
+            AppWidgetHostView host = (AppWidgetHostView) v;
+            if (host.getAppWidgetInfo() != null && host.getAppWidgetInfo().provider != null) {
+                String pkg = host.getAppWidgetInfo().provider.getPackageName();
+                if ("com.google.android.googlequicksearchbox".equals(pkg) && host.getWidth() > 0) {
+                    return host;
+                }
+            }
+        }
+        String clsName = v.getClass().getName();
+        if ((clsName.contains("SearchContainerView") || clsName.contains("QsbContainerView")) && v.getWidth() > 0) {
+            return v;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findGoogleSearchWidget(vg.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static View findWorkspaceCellLayout(View v) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return null;
+        String clsName = v.getClass().getName();
+        if (clsName.endsWith("CellLayout") && v.getParent() != null
+                && v.getParent().getClass().getName().endsWith("Workspace") && v.getWidth() > 0) {
+            return v;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findWorkspaceCellLayout(vg.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static int getScreenLeft(View v) {
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return loc[0];
     }
 
     private static View findByName(View root, Context context, String name) {
