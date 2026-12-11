@@ -3,16 +3,19 @@ package com.sixstic.customui
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,11 +25,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlin.math.roundToInt
 
 data class AppStrings(
     val appSubtitle: String,
@@ -62,46 +68,64 @@ data class AppStrings(
     val desktopCard: String,
     val iosDockTitle: String,
     val iosDockSub: String,
+    val dockColorModeLabel: String,
+    val dockModeDefault: String,
+    val dockModeMonet: String,
+    val dockModeCustom: String,
+    val dockCustomHexLabel: String,
+    val dockAlphaLabel: String,
+    val dockPaddingVLabel: String,
+    val dockRadiusLabel: String,
+    val dockOffsetHLabel: String,
     val mediaPlayerTitle: String,
     val mediaPlayerSub: String
 )
 
 val RuStrings = AppStrings(
     appSubtitle = "by SIXSTICCCC",
-    tabLockscreen = "Экран блокировки",
-    tabStatusBar = "Строка состояния",
-    tabDesktop = "Рабочий стол",
-    langMenuTitle = "Язык интерфейса",
-    langSystem = "Системный",
-    langRussian = "Русский",
+    tabLockscreen = "Р­РєСЂР°РЅ Р±Р»РѕРєРёСЂРѕРІРєРё",
+    tabStatusBar = "РЎС‚СЂРѕРєР° СЃРѕСЃС‚РѕСЏРЅРёСЏ",
+    tabDesktop = "Р Р°Р±РѕС‡РёР№ СЃС‚РѕР»",
+    langMenuTitle = "РЇР·С‹Рє РёРЅС‚РµСЂС„РµР№СЃР°",
+    langSystem = "РЎРёСЃС‚РµРјРЅС‹Р№",
+    langRussian = "Р СѓСЃСЃРєРёР№",
     langEnglish = "English",
-    restartTitle = "Перезапуск интерфейса",
-    restartDesc = "Перезагрузить системный интерфейс для применения изменений? Потребуются права суперпользователя (Root).",
-    restartConfirm = "Перезапустить",
-    cancel = "Отмена",
-    rootError = "Не удалось получить Root-доступ",
-    lsPositionCard = "Позиция часов и даты",
-    lsPositionHint = "Выберите выравнивание элементов на экране блокировки",
-    alignLeft = "Слева",
-    alignCenter = "По центру",
-    alignRight = "Справа",
-    previewDate = "Пн, 7 дек.",
-    lsElementsCard = "Элементы экрана блокировки",
-    syncDateTitle = "Синхронизация даты",
-    syncDateSub = "Подгонять шрифт, толщину и цвет даты под главные часы",
-    hideLockTitle = "Скрыть значок замка",
-    hideLockSub = "Убирает нижний значок блокировки без смещения уведомлений",
-    sbLayoutCard = "Компоновка строки состояния",
-    sbLayoutHint = "Выберите расположение часов и системных индикаторов",
+    restartTitle = "РџРµСЂРµР·Р°РїСѓСЃРє РёРЅС‚РµСЂС„РµР№СЃР°",
+    restartDesc = "РџРµСЂРµР·Р°РіСЂСѓР·РёС‚СЊ СЃРёСЃС‚РµРјРЅС‹Р№ РёРЅС‚РµСЂС„РµР№СЃ РґР»СЏ РїСЂРёРјРµРЅРµРЅРёСЏ РёР·РјРµРЅРµРЅРёР№? РџРѕС‚СЂРµР±СѓСЋС‚СЃСЏ РїСЂР°РІР° СЃСѓРїРµСЂРїРѕР»СЊР·РѕРІР°С‚РµР»СЏ (Root).",
+    restartConfirm = "РџРµСЂРµР·Р°РїСѓСЃС‚РёС‚СЊ",
+    cancel = "РћС‚РјРµРЅР°",
+    rootError = "РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ Root-РґРѕСЃС‚СѓРї",
+    lsPositionCard = "РџРѕР·РёС†РёСЏ С‡Р°СЃРѕРІ Рё РґР°С‚С‹",
+    lsPositionHint = "Р’С‹Р±РµСЂРёС‚Рµ РІС‹СЂР°РІРЅРёРІР°РЅРёРµ СЌР»РµРјРµРЅС‚РѕРІ РЅР° СЌРєСЂР°РЅРµ Р±Р»РѕРєРёСЂРѕРІРєРё",
+    alignLeft = "РЎР»РµРІР°",
+    alignCenter = "РџРѕ С†РµРЅС‚СЂСѓ",
+    alignRight = "РЎРїСЂР°РІР°",
+    previewDate = "РџРЅ, 7 РґРµРє.",
+    lsElementsCard = "Р­Р»РµРјРµРЅС‚С‹ СЌРєСЂР°РЅР° Р±Р»РѕРєРёСЂРѕРІРєРё",
+    syncDateTitle = "РЎРёРЅС…СЂРѕРЅРёР·Р°С†РёСЏ РґР°С‚С‹",
+    syncDateSub = "РџРѕРґРіРѕРЅСЏС‚СЊ С€СЂРёС„С‚, С‚РѕР»С‰РёРЅСѓ Рё С†РІРµС‚ РґР°С‚С‹ РїРѕРґ РіР»Р°РІРЅС‹Рµ С‡Р°СЃС‹",
+    hideLockTitle = "РЎРєСЂС‹С‚СЊ Р·РЅР°С‡РѕРє Р·Р°РјРєР°",
+    hideLockSub = "РЈР±РёСЂР°РµС‚ РЅРёР¶РЅРёР№ Р·РЅР°С‡РѕРє Р±Р»РѕРєРёСЂРѕРІРєРё Р±РµР· СЃРјРµС‰РµРЅРёСЏ СѓРІРµРґРѕРјР»РµРЅРёР№",
+    sbLayoutCard = "РљРѕРјРїРѕРЅРѕРІРєР° СЃС‚СЂРѕРєРё СЃРѕСЃС‚РѕСЏРЅРёСЏ",
+    sbLayoutHint = "Р’С‹Р±РµСЂРёС‚Рµ СЂР°СЃРїРѕР»РѕР¶РµРЅРёРµ С‡Р°СЃРѕРІ Рё СЃРёСЃС‚РµРјРЅС‹С… РёРЅРґРёРєР°С‚РѕСЂРѕРІ",
     sbModernTitle = "Modern",
-    sbModernSub = "Стандартный вид",
+    sbModernSub = "РЎС‚Р°РЅРґР°СЂС‚РЅС‹Р№ РІРёРґ",
     sbLegacyTitle = "Legacy",
-    sbLegacySub = "Часы по центру",
-    desktopCard = "Рабочий стол и панель",
-    iosDockTitle = "Нижняя панель в стиле iOS",
-    iosDockSub = "Полупрозрачная скруглённая подложка панели избранного",
-    mediaPlayerTitle = "Медиаплеер iOS 16",
-    mediaPlayerSub = "Будет добавлен в следующих обновлениях после доработки"
+    sbLegacySub = "Р§Р°СЃС‹ РїРѕ С†РµРЅС‚СЂСѓ",
+    desktopCard = "Р Р°Р±РѕС‡РёР№ СЃС‚РѕР» Рё РїР°РЅРµР»СЊ",
+    iosDockTitle = "РќРёР¶РЅСЏСЏ РїР°РЅРµР»СЊ РІ СЃС‚РёР»Рµ iOS",
+    iosDockSub = "РЎРёРјРјРµС‚СЂРёС‡РЅР°СЏ РїРѕРґР»РѕР¶РєР° РІСЂРѕРІРµРЅСЊ СЃ РІРёРґР¶РµС‚РѕРј Google",
+    dockColorModeLabel = "Р¦РІРµС‚ РїРѕРґР»РѕР¶РєРё",
+    dockModeDefault = "РЎС‚Р°РЅРґР°СЂС‚",
+    dockModeMonet = "Monet",
+    dockModeCustom = "РЎРІРѕР№",
+    dockCustomHexLabel = "HEX-РєРѕРґ С†РІРµС‚Р°",
+    dockAlphaLabel = "РќРµРїСЂРѕР·СЂР°С‡РЅРѕСЃС‚СЊ",
+    dockPaddingVLabel = "РћС‚СЃС‚СѓРї СЃРІРµСЂС…Сѓ Рё СЃРЅРёР·Сѓ",
+    dockRadiusLabel = "РЎРєСЂСѓРіР»РµРЅРёРµ СѓРіР»РѕРІ",
+    dockOffsetHLabel = "РљРѕСЂСЂРµРєС†РёСЏ С€РёСЂРёРЅС‹",
+    mediaPlayerTitle = "РњРµРґРёР°РїР»РµРµСЂ iOS 16",
+    mediaPlayerSub = "Р‘СѓРґРµС‚ РґРѕР±Р°РІР»РµРЅ РІ СЃР»РµРґСѓСЋС‰РёС… РѕР±РЅРѕРІР»РµРЅРёСЏС… РїРѕСЃР»Рµ РґРѕСЂР°Р±РѕС‚РєРё"
 )
 
 val EnStrings = AppStrings(
@@ -111,7 +135,7 @@ val EnStrings = AppStrings(
     tabDesktop = "Home Screen",
     langMenuTitle = "App Language",
     langSystem = "System Default",
-    langRussian = "Русский",
+    langRussian = "Р СѓСЃСЃРєРёР№",
     langEnglish = "English",
     restartTitle = "Restart SystemUI",
     restartDesc = "Restart the system interface to apply changes? Root access is required.",
@@ -137,7 +161,16 @@ val EnStrings = AppStrings(
     sbLegacySub = "Centered Clock",
     desktopCard = "Home Screen & Dock",
     iosDockTitle = "iOS Style Dock",
-    iosDockSub = "Rounded translucent background for the bottom dock",
+    iosDockSub = "Symmetrical dock aligned with the Google widget",
+    dockColorModeLabel = "Background Color",
+    dockModeDefault = "Default",
+    dockModeMonet = "Monet",
+    dockModeCustom = "Custom",
+    dockCustomHexLabel = "Custom HEX Color",
+    dockAlphaLabel = "Opacity",
+    dockPaddingVLabel = "Top & Bottom Padding",
+    dockRadiusLabel = "Corner Radius",
+    dockOffsetHLabel = "Width Adjustment",
     mediaPlayerTitle = "iOS 16 Media Player",
     mediaPlayerSub = "Will be added in upcoming updates"
 )
@@ -394,8 +427,8 @@ fun LockscreenTab(prefs: SharedPreferences, context: Context) {
                     syncDate = it
                     saveAndNotify()
                 }
-         )
-            
+            )
+
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             SwitchPreferenceRow(
                 title = s.hideLockTitle,
@@ -749,10 +782,52 @@ fun StatusBarLayoutCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DockAndExtrasTab(prefs: SharedPreferences, context: Context) {
     val s = LocalStrings.current
+    val darkTheme = isSystemInDarkTheme()
+
     var iosDock by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_DOCK_IOS16, false)) }
+    var colorMode by remember { mutableIntStateOf(prefs.getInt(Prefs.KEY_DOCK_COLOR_MODE, 1)) }
+    var customHex by remember { mutableStateOf(prefs.getString(Prefs.KEY_DOCK_CUSTOM_COLOR, "#202124") ?: "#202124") }
+    var dockAlpha by remember { mutableIntStateOf(prefs.getInt(Prefs.KEY_DOCK_ALPHA, 45)) }
+    var dockPaddingV by remember { mutableIntStateOf(prefs.getInt(Prefs.KEY_DOCK_PADDING_V, 10)) }
+    var dockRadius by remember { mutableIntStateOf(prefs.getInt(Prefs.KEY_DOCK_RADIUS, 28)) }
+    var dockOffsetH by remember { mutableIntStateOf(prefs.getInt(Prefs.KEY_DOCK_OFFSET_H, 0)) }
+
+    fun saveAndNotify() {
+        prefs.edit()
+            .putBoolean(Prefs.KEY_DOCK_IOS16, iosDock)
+            .putInt(Prefs.KEY_DOCK_COLOR_MODE, colorMode)
+            .putString(Prefs.KEY_DOCK_CUSTOM_COLOR, customHex)
+            .putInt(Prefs.KEY_DOCK_ALPHA, dockAlpha)
+            .putInt(Prefs.KEY_DOCK_PADDING_V, dockPaddingV)
+            .putInt(Prefs.KEY_DOCK_RADIUS, dockRadius)
+            .putInt(Prefs.KEY_DOCK_OFFSET_H, dockOffsetH)
+            .apply()
+        notifySystemUI(context, prefs)
+    }
+
+    val parsedCustomColor = remember(customHex) {
+        try {
+            val clean = if (customHex.startsWith("#")) customHex else "#$customHex"
+            Color(android.graphics.Color.parseColor(clean))
+        } catch (_: Exception) {
+            Color(0xFF202124)
+        }
+    }
+
+    val previewFillColor = when (colorMode) {
+        1 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = dockAlpha / 100f)
+        2 -> parsedCustomColor.copy(alpha = dockAlpha / 100f)
+        else -> (if (darkTheme) Color(0xFF1C1C1E) else Color.White).copy(alpha = dockAlpha / 100f)
+    }
+
+    val presets = listOf(
+        "#1C1C1E", "#FFFFFF", "#2B2930", "#1E293B",
+        "#3B0764", "#064E3B", "#7F1D1D", "#78350F"
+    )
 
     Column(
         modifier = Modifier
@@ -770,10 +845,199 @@ fun DockAndExtrasTab(prefs: SharedPreferences, context: Context) {
                 checked = iosDock,
                 onCheckedChange = {
                     iosDock = it
-                    prefs.edit().putBoolean(Prefs.KEY_DOCK_IOS16, it).apply()
-                    notifySystemUI(context, prefs)
+                    saveAndNotify()
                 }
             )
+
+            if (iosDock) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(26.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "G",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(13.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(dockRadius.coerceAtMost(28).dp))
+                                .background(previewFillColor)
+                                .border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(dockRadius.coerceAtMost(28).dp)
+                                )
+                                .padding(vertical = (dockPaddingV.coerceIn(4, 16)).dp, horizontal = 12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                repeat(4) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = s.dockColorModeLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium
+                )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    val modes = listOf(s.dockModeDefault, s.dockModeMonet, s.dockModeCustom)
+                    modes.forEachIndexed { idx, label ->
+                        SegmentedButton(
+                            selected = colorMode == idx,
+                            onClick = {
+                                colorMode = idx
+                                saveAndNotify()
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = modes.size)
+                        ) {
+                            Text(label, maxLines = 1)
+                        }
+                    }
+                }
+
+                if (colorMode == 2) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        presets.forEach { hex ->
+                            val chipColor = Color(android.graphics.Color.parseColor(hex))
+                            val isSelected = customHex.equals(hex, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(chipColor)
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        customHex = hex
+                                        saveAndNotify()
+                                    }
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = customHex,
+                        onValueChange = { input ->
+                            if (input.length <= 9) {
+                                customHex = input
+                                saveAndNotify()
+                            }
+                        },
+                        label = { Text(s.dockCustomHexLabel) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(parsedCustomColor)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                            )
+                        }
+                    )
+                }
+
+                DockSliderRow(
+                    title = s.dockAlphaLabel,
+                    valueText = "$dockAlpha%",
+                    value = dockAlpha.toFloat(),
+                    range = 5f..100f,
+                    onValueChange = {
+                        dockAlpha = it.roundToInt()
+                        saveAndNotify()
+                    }
+                )
+
+                DockSliderRow(
+                    title = s.dockPaddingVLabel,
+                    valueText = "$dockPaddingV dp",
+                    value = dockPaddingV.toFloat(),
+                    range = 2f..20f,
+                    onValueChange = {
+                        dockPaddingV = it.roundToInt()
+                        saveAndNotify()
+                    }
+                )
+
+                DockSliderRow(
+                    title = s.dockRadiusLabel,
+                    valueText = "$dockRadius dp",
+                    value = dockRadius.toFloat(),
+                    range = 8f..40f,
+                    onValueChange = {
+                        dockRadius = it.roundToInt()
+                        saveAndNotify()
+                    }
+                )
+
+                val offsetPrefix = if (dockOffsetH > 0) "+" else ""
+                DockSliderRow(
+                    title = s.dockOffsetHLabel,
+                    valueText = "$offsetPrefix$dockOffsetH dp",
+                    value = dockOffsetH.toFloat(),
+                    range = -16f..16f,
+                    onValueChange = {
+                        dockOffsetH = it.roundToInt()
+                        saveAndNotify()
+                    }
+                )
+            }
         }
 
         ElevatedCard(
@@ -808,6 +1072,42 @@ fun DockAndExtrasTab(prefs: SharedPreferences, context: Context) {
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+fun DockSliderRow(
+    title: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range
+        )
     }
 }
 
@@ -840,52 +1140,55 @@ fun SettingsCard(
 
 @Composable
 fun SwitchPreferenceRow(
-title: String,
-subtitle: String,
-checked: Boolean,
-onCheckedChange: (Boolean) -> Unit
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
 ) {
-Row(
-modifier = Modifier.fillMaxWidth(),
-horizontalArrangement = Arrangement.SpaceBetween,
-verticalAlignment = Alignment.CenterVertically
-) {
-Column(
-modifier = Modifier
-.weight(1f)
-.padding(end = 12.dp)
-) {
-Text(
-text = title,
-style = MaterialTheme.typography.bodyLarge,
-fontWeight = FontWeight.Medium
-)
-Spacer(modifier = Modifier.height(2.dp))
-Text(
-text = subtitle,
-style = MaterialTheme.typography.bodySmall,
-color = MaterialTheme.colorScheme.onSurfaceVariant
-)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
+    }
 }
-Switch(
-checked = checked,
-onCheckedChange = onCheckedChange
-)
-}
-}
+
 data class TabItem(
-val title: String,
-val selectedIcon: ImageVector,
-val unselectedIcon: ImageVector
+    val title: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
 )
+
 @Suppress("DEPRECATION")
 fun getModulePrefs(context: Context): SharedPreferences {
-return try {
-context.getSharedPreferences(Prefs.PREFS_NAME, Context.MODE_WORLD_READABLE)
-} catch (e: SecurityException) {
-context.getSharedPreferences(Prefs.PREFS_NAME, Context.MODE_PRIVATE)
+    return try {
+        context.getSharedPreferences(Prefs.PREFS_NAME, Context.MODE_WORLD_READABLE)
+    } catch (e: SecurityException) {
+        context.getSharedPreferences(Prefs.PREFS_NAME, Context.MODE_PRIVATE)
+    }
 }
-}
+
 fun notifySystemUI(context: Context, prefs: SharedPreferences) {
     val targets = listOf(
         "com.android.systemui",
@@ -901,6 +1204,12 @@ fun notifySystemUI(context: Context, prefs: SharedPreferences) {
             putExtra(Prefs.KEY_LS_CLOCK_ALIGN, prefs.getInt(Prefs.KEY_LS_CLOCK_ALIGN, 0))
             putExtra(Prefs.KEY_SB_IOS8_STYLE, prefs.getBoolean(Prefs.KEY_SB_IOS8_STYLE, false))
             putExtra(Prefs.KEY_DOCK_IOS16, prefs.getBoolean(Prefs.KEY_DOCK_IOS16, false))
+            putExtra(Prefs.KEY_DOCK_COLOR_MODE, prefs.getInt(Prefs.KEY_DOCK_COLOR_MODE, 1))
+            putExtra(Prefs.KEY_DOCK_CUSTOM_COLOR, prefs.getString(Prefs.KEY_DOCK_CUSTOM_COLOR, "#202124"))
+            putExtra(Prefs.KEY_DOCK_ALPHA, prefs.getInt(Prefs.KEY_DOCK_ALPHA, 45))
+            putExtra(Prefs.KEY_DOCK_PADDING_V, prefs.getInt(Prefs.KEY_DOCK_PADDING_V, 10))
+            putExtra(Prefs.KEY_DOCK_RADIUS, prefs.getInt(Prefs.KEY_DOCK_RADIUS, 28))
+            putExtra(Prefs.KEY_DOCK_OFFSET_H, prefs.getInt(Prefs.KEY_DOCK_OFFSET_H, 0))
         }
         context.sendBroadcast(intent)
     }
@@ -913,3 +1222,4 @@ fun restartSystemUI(context: Context, errorText: String) {
         Toast.makeText(context, errorText, Toast.LENGTH_SHORT).show()
     }
 }
+
