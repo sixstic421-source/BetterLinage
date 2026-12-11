@@ -15,6 +15,12 @@ object Prefs {
 
     // 3. Dock & Extras
     const val KEY_DOCK_IOS16 = "dock_ios16"
+    const val KEY_DOCK_COLOR_MODE = "dock_color_mode" // 0 - Default, 1 - Monet, 2 - Custom
+    const val KEY_DOCK_CUSTOM_COLOR = "dock_custom_color" // HEX, e.g. "#202124"
+    const val KEY_DOCK_ALPHA = "dock_alpha" // 0..100 (%)
+    const val KEY_DOCK_RADIUS = "dock_radius" // dp (default 28)
+    const val KEY_DOCK_PADDING_V = "dock_padding_v" // dp (default 10)
+    const val KEY_DOCK_OFFSET_H = "dock_offset_h" // dp (-16..+16 fine tune)
 
     // 4. App Settings
     const val KEY_APP_LANG = "app_language" // "system", "ru", "en"
