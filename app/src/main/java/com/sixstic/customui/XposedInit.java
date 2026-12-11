@@ -24,7 +24,14 @@ public class XposedInit implements IXposedHookLoadPackage {
     public static volatile boolean hideBottomLock = false;
     public static volatile boolean syncDateEnabled = true;
     public static volatile int clockAlign = 0;
+
     public static volatile boolean iosDockEnabled = false;
+    public static volatile int dockColorMode = 1; // 0 - Default, 1 - Monet, 2 - Custom
+    public static volatile String dockCustomColor = "#202124";
+    public static volatile int dockAlpha = 45; // 0..100%
+    public static volatile int dockRadius = 28; // dp
+    public static volatile int dockPaddingV = 10; // dp
+    public static volatile int dockOffsetH = 0; // dp
 
     private static XSharedPreferences xPrefs;
     private static volatile boolean receiverRegistered = false;
@@ -39,7 +46,15 @@ public class XposedInit implements IXposedHookLoadPackage {
             hideBottomLock = xPrefs.getBoolean(Prefs.KEY_LS_HIDE_LOCK, hideBottomLock);
             syncDateEnabled = xPrefs.getBoolean(Prefs.KEY_LS_SYNC_DATE, syncDateEnabled);
             clockAlign = xPrefs.getInt(Prefs.KEY_LS_CLOCK_ALIGN, clockAlign);
+
             iosDockEnabled = xPrefs.getBoolean(Prefs.KEY_DOCK_IOS16, iosDockEnabled);
+            dockColorMode = xPrefs.getInt(Prefs.KEY_DOCK_COLOR_MODE, dockColorMode);
+            String savedHex = xPrefs.getString(Prefs.KEY_DOCK_CUSTOM_COLOR, dockCustomColor);
+            if (savedHex != null && !savedHex.isEmpty()) dockCustomColor = savedHex;
+            dockAlpha = xPrefs.getInt(Prefs.KEY_DOCK_ALPHA, dockAlpha);
+            dockRadius = xPrefs.getInt(Prefs.KEY_DOCK_RADIUS, dockRadius);
+            dockPaddingV = xPrefs.getInt(Prefs.KEY_DOCK_PADDING_V, dockPaddingV);
+            dockOffsetH = xPrefs.getInt(Prefs.KEY_DOCK_OFFSET_H, dockOffsetH);
         } catch (Throwable ignored) {
         }
     }
@@ -48,9 +63,6 @@ public class XposedInit implements IXposedHookLoadPackage {
     public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
         if (SYSTEMUI_PACKAGE.equals(lpparam.packageName)) {
             reloadXPrefs();
-            XposedBridge.log("BetterLineage: SystemUI loaded! legacyStatusBar=" + legacyStatusBar
-                    + " hideLock=" + hideBottomLock);
-
             hookApplicationCreate(lpparam);
             UiHooks.initLegacyStatusBarHooks(lpparam.classLoader);
             return;
@@ -117,8 +129,6 @@ public class XposedInit implements IXposedHookLoadPackage {
                         applyIntentExtras(intent);
                     }
                     loadPrefsFromContext(appCtx);
-                    XposedBridge.log("BetterLineage: Broadcast received! legacyStatusBar=" + legacyStatusBar
-                            + " hideLock=" + hideBottomLock);
                     UiHooks.onSettingsUpdated();
                 }
             };
@@ -128,7 +138,6 @@ public class XposedInit implements IXposedHookLoadPackage {
                 appCtx.registerReceiver(receiver, filter);
             }
             receiverRegistered = true;
-            XposedBridge.log("BetterLineage: Settings receiver registered");
         } catch (Throwable t) {
             XposedBridge.log("BetterLineage: registerSettingsReceiver error: " + t);
         }
@@ -150,6 +159,25 @@ public class XposedInit implements IXposedHookLoadPackage {
         if (intent.hasExtra(Prefs.KEY_DOCK_IOS16)) {
             iosDockEnabled = intent.getBooleanExtra(Prefs.KEY_DOCK_IOS16, iosDockEnabled);
         }
+        if (intent.hasExtra(Prefs.KEY_DOCK_COLOR_MODE)) {
+            dockColorMode = intent.getIntExtra(Prefs.KEY_DOCK_COLOR_MODE, dockColorMode);
+        }
+        if (intent.hasExtra(Prefs.KEY_DOCK_CUSTOM_COLOR)) {
+            String hex = intent.getStringExtra(Prefs.KEY_DOCK_CUSTOM_COLOR);
+            if (hex != null && !hex.isEmpty()) dockCustomColor = hex;
+        }
+        if (intent.hasExtra(Prefs.KEY_DOCK_ALPHA)) {
+            dockAlpha = intent.getIntExtra(Prefs.KEY_DOCK_ALPHA, dockAlpha);
+        }
+        if (intent.hasExtra(Prefs.KEY_DOCK_RADIUS)) {
+            dockRadius = intent.getIntExtra(Prefs.KEY_DOCK_RADIUS, dockRadius);
+        }
+        if (intent.hasExtra(Prefs.KEY_DOCK_PADDING_V)) {
+            dockPaddingV = intent.getIntExtra(Prefs.KEY_DOCK_PADDING_V, dockPaddingV);
+        }
+        if (intent.hasExtra(Prefs.KEY_DOCK_OFFSET_H)) {
+            dockOffsetH = intent.getIntExtra(Prefs.KEY_DOCK_OFFSET_H, dockOffsetH);
+        }
     }
 
     public static void loadPrefsFromContext(Context ctx) {
@@ -162,7 +190,15 @@ public class XposedInit implements IXposedHookLoadPackage {
             hideBottomLock = prefs.getBoolean(Prefs.KEY_LS_HIDE_LOCK, hideBottomLock);
             syncDateEnabled = prefs.getBoolean(Prefs.KEY_LS_SYNC_DATE, syncDateEnabled);
             clockAlign = prefs.getInt(Prefs.KEY_LS_CLOCK_ALIGN, clockAlign);
+
             iosDockEnabled = prefs.getBoolean(Prefs.KEY_DOCK_IOS16, iosDockEnabled);
+            dockColorMode = prefs.getInt(Prefs.KEY_DOCK_COLOR_MODE, dockColorMode);
+            String savedHex = prefs.getString(Prefs.KEY_DOCK_CUSTOM_COLOR, dockCustomColor);
+            if (savedHex != null && !savedHex.isEmpty()) dockCustomColor = savedHex;
+            dockAlpha = prefs.getInt(Prefs.KEY_DOCK_ALPHA, dockAlpha);
+            dockRadius = prefs.getInt(Prefs.KEY_DOCK_RADIUS, dockRadius);
+            dockPaddingV = prefs.getInt(Prefs.KEY_DOCK_PADDING_V, dockPaddingV);
+            dockOffsetH = prefs.getInt(Prefs.KEY_DOCK_OFFSET_H, dockOffsetH);
         } catch (Throwable ignored) {
         }
     }
